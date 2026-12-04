@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.1.2
+
+- Every answer from Claude and Gemini (usage and sign-in renewal) is read within one total deadline
+  (10 s, renewal 15 s) and 1 MB. Before, the timeout was per socket read: a provider that trickled
+  bytes could hold the shared lock and stop refreshes of every AI on every bar.
+
 ## 3.1.1
 
 - A landscape banner as the marketplace preview (the card crops a strip from the centre, a tall popup

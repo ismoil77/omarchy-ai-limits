@@ -8,6 +8,7 @@ import runpy
 import stat
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import urllib.error
@@ -32,8 +33,8 @@ class FakeResponse:
   def __init__(self, payload):
     self.payload = json.dumps(payload).encode()
 
-  def read(self):
-    return self.payload
+  def read(self, limit=-1):
+    return self.payload if limit < 0 else self.payload[:limit]
 
   def __enter__(self):
     return self
@@ -1116,6 +1117,51 @@ class Extra(unittest.TestCase):
     self.assertIsNone(limit.extra_usage({"extra_usage": {"is_enabled": True, "used_credits": "x"}}))
     self.assertIsNone(limit.extra_usage({}))
     self.assertIsNone(limit.extra_usage(None))
+
+
+
+class BoundedReads(unittest.TestCase):
+  """A provider must not be able to hold the common lock or fill the memory."""
+
+  def test_an_answer_that_never_ends_gives_up_at_the_deadline(self):
+    release = threading.Event()
+    self.addCleanup(release.set)
+
+    def stalled(request, timeout=0):
+      release.wait(30)
+      return FakeResponse({})
+
+    started = time.monotonic()
+    with mock.patch.object(limit.urllib.request, "urlopen", stalled):
+      with self.assertRaises(TimeoutError):
+        limit.fetch_json("request", 0.2)
+    self.assertLess(time.monotonic() - started, 2)
+
+  def test_an_oversized_answer_is_refused_and_never_read_whole(self):
+    asked = []
+
+    class Endless(FakeResponse):
+      def read(self, limit=-1):
+        asked.append(limit)
+        return b" " * limit
+
+    with mock.patch.object(limit.urllib.request, "urlopen", lambda *a, **k: Endless({})):
+      with self.assertRaises(ValueError):
+        limit.fetch_json("request", 5)
+    self.assertEqual(asked, [limit.MAX_BODY + 1])
+
+  def test_errors_of_the_request_reach_the_caller(self):
+    def refused(request, timeout=0):
+      raise limit.urllib.error.HTTPError("u", 401, "no", {}, None)
+
+    with mock.patch.object(limit.urllib.request, "urlopen", refused):
+      with self.assertRaises(limit.urllib.error.HTTPError):
+        limit.fetch_json("request", 5)
+
+  def test_every_provider_read_goes_through_the_bounded_one(self):
+    source = Path(limit.__file__).read_text()
+    self.assertEqual(source.count("urlopen("), 1)
+    self.assertNotIn(".read()", source)
 
 
 if __name__ == "__main__":

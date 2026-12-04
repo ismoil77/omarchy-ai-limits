@@ -51,6 +51,7 @@ import select
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -100,6 +101,7 @@ GROUP_WINDOW = {"session": 5 * 3600, "weekly": 7 * 24 * 3600}
 
 # ---- Codex
 RPC_TIMEOUT = 8
+MAX_BODY = 1 << 20  # a usage answer is a few kB
 # Codex reports each window's length; these are only for a missing one.
 CODEX_DEFAULT_MINUTES = {"primary": 300, "secondary": 10080}
 
@@ -353,8 +355,7 @@ def renew(now, used=""):
     "Content-Type": "application/json", "Accept": "application/json",
   })
   try:
-    with urllib.request.urlopen(request, timeout=15) as response:
-      answer = json.loads(response.read().decode("utf-8", "replace"))
+    answer = fetch_json(request, 15)
     access = str(answer["access_token"])
     expires_in = float(answer["expires_in"])
   except urllib.error.HTTPError as e:
@@ -399,6 +400,37 @@ def renewed(state, now, used=""):
   return access, ""
 
 
+def fetch_json(request, deadline):
+  """The JSON answer to `request`, within `deadline` seconds in total and
+  MAX_BODY bytes.
+
+  urlopen's own timeout is per socket operation: a server that sends a byte
+  every few seconds never trips it, and the poll would keep the cache lock
+  (every AI on every bar) for as long as it likes. So the request runs in a
+  thread that is left behind when the time is up; this script exits soon after
+  and the thread with it."""
+  result = []
+
+  def work():
+    try:
+      with urllib.request.urlopen(request, timeout=deadline) as response:
+        result.append(response.read(MAX_BODY + 1))
+    except BaseException as e:
+      result.append(e)
+
+  thread = threading.Thread(target=work, daemon=True)
+  thread.start()
+  thread.join(deadline)
+  if not result:
+    raise TimeoutError("no complete answer in %s s" % deadline)
+  body = result[0]
+  if isinstance(body, BaseException):
+    raise body
+  if len(body) > MAX_BODY:
+    raise ValueError("answer over %d bytes" % MAX_BODY)
+  return json.loads(body.decode("utf-8", "replace"))
+
+
 def claude_request(access):
   request = urllib.request.Request(ENDPOINT, headers={
     "Authorization": "Bearer " + access,
@@ -406,8 +438,7 @@ def claude_request(access):
     "Accept": "application/json",
     "User-Agent": USER_AGENT,
   })
-  with urllib.request.urlopen(request, timeout=10) as response:
-    payload = json.loads(response.read().decode("utf-8", "replace"))
+  payload = fetch_json(request, 10)
   return windows(payload), extra_usage(payload)
 
 
@@ -659,8 +690,7 @@ def gemini_post(method, access, body):
     f"{CLOUDCODE}:{method}", data=json.dumps(body).encode(), method="POST",
     headers={"Authorization": "Bearer " + access, "Content-Type": "application/json", "Accept": "application/json"},
   )
-  with urllib.request.urlopen(request, timeout=10) as response:
-    return json.loads(response.read().decode("utf-8", "replace"))
+  return fetch_json(request, 10)
 
 
 def gemini_family(model_id):
