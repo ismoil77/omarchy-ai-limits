@@ -350,6 +350,7 @@ function staleText(info, cfg) {
     : e === "network" ? S.t(lang, "staleNetwork")
     : e === "forbidden" ? S.t(lang, "staleForbidden", who)
     : e === "writefail" ? S.t(lang, "staleWritefail", who)
+    : e === "recover" ? S.t(lang, "staleRecover", who)
     : e === "cache" ? S.t(lang, "staleCache")
     : e === "internal" ? S.t(lang, "staleInternal")
     : e

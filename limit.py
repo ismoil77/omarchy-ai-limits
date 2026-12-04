@@ -16,7 +16,7 @@ one JSON object:
     id, name, tool, cmd   "claude", "Claude", "Claude Code", "claude"
     ok         bool     the numbers are current: fetched without error, or
                         within the last 5 minutes
-    error      string   "", "auth", "expired", "forbidden", "writefail",
+    error      string   "", "auth", "expired", "forbidden", "writefail", "recover",
                         "ratelimit", "network", "unavailable", "cache",
                         "internal", "http <n>"
     fetchedAt  float    unix seconds of the last good answer
@@ -50,9 +50,10 @@ import json
 import os
 import select
 import shutil
+import signal
+import socket
 import subprocess
 import sys
-import threading
 import time
 import urllib.error
 import urllib.request
@@ -414,6 +415,12 @@ def renew_locked(now, used="", owned=lambda: True):
   meantime — the refresh token rotates, so the file is read again first and
   a newer pair found there is used as is, without a second renewal.
 
+  "recover": the request was sent and its outcome is unknown (no answer by
+  the deadline, a broken connection, a server error). The provider may have
+  rotated the refresh token, and then the one on disk is dead. The exchange is
+  over by the time this is returned (see fetch_json), still under the locks;
+  the state is shown to the user as a sign-in that may need to be redone.
+
   "writefail": the token was traded but the new pair is not in the file (the
   locks were lost, or the write failed). The old refresh token on disk is dead
   by then, so this is a failure, never a success with a temporary token: the
@@ -447,9 +454,17 @@ def renew_locked(now, used="", owned=lambda: True):
     expires_in = float(answer["expires_in"])
   except urllib.error.HTTPError as e:
     # 400/401: the refresh token is dead (signed out, rotated elsewhere).
-    return "", 0, "expired" if e.code in (400, 401, 403) else "network"
+    if e.code in (400, 401, 403):
+      return "", 0, "expired"
+    # Another refusal (429 ...) traded nothing; a server error may have happened after the trade.
+    return "", 0, "network" if e.code < 500 else "recover"
+  except urllib.error.URLError as e:
+    # No address or nobody listening: the request never left this machine.
+    sent = not isinstance(e.reason, (socket.gaierror, ConnectionRefusedError))
+    return "", 0, "recover" if sent else "network"
   except Exception:
-    return "", 0, "network"
+    # Sent, but no usable answer (deadline, broken connection, garbled body).
+    return "", 0, "recover"
   login["accessToken"] = access
   login["refreshToken"] = str(answer.get("refresh_token") or refresh)
   login["expiresAt"] = int((now + expires_in) * 1000)
@@ -492,26 +507,22 @@ def fetch_json(request, deadline):
 
   urlopen's own timeout is per socket operation: a server that sends a byte
   every few seconds never trips it, and the poll would keep the cache lock
-  (every AI on every bar) for as long as it likes. So the request runs in a
-  thread that is left behind when the time is up; this script exits soon after
-  and the thread with it."""
-  result = []
-
-  def work():
-    try:
-      with urllib.request.urlopen(request, timeout=deadline) as response:
-        result.append(response.read(MAX_BODY + 1))
-    except BaseException as e:
-      result.append(e)
-
-  thread = threading.Thread(target=work, daemon=True)
-  thread.start()
-  thread.join(deadline)
-  if not result:
+  (every AI on every bar) for as long as it likes. So an alarm ends the
+  exchange from inside: the handler raises in this very thread, wherever the
+  request is (connecting, waiting, reading), and the connection is closed on
+  the way out. When this function returns or raises, the exchange is over:
+  nothing is left running that could still get an answer."""
+  def late(signum, frame):
     raise TimeoutError("no complete answer in %s s" % deadline)
-  body = result[0]
-  if isinstance(body, BaseException):
-    raise body
+
+  before = signal.signal(signal.SIGALRM, late)
+  signal.setitimer(signal.ITIMER_REAL, deadline)
+  try:
+    with urllib.request.urlopen(request, timeout=deadline) as response:
+      body = response.read(MAX_BODY + 1)
+  finally:
+    signal.setitimer(signal.ITIMER_REAL, 0)
+    signal.signal(signal.SIGALRM, before)
   if len(body) > MAX_BODY:
     raise ValueError("answer over %d bytes" % MAX_BODY)
   return json.loads(body.decode("utf-8", "replace"))

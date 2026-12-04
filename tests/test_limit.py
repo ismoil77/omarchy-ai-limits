@@ -459,18 +459,11 @@ class Renew(Sandbox):
       self.assertEqual(limit.renew(NOW), ("", 0, "expired"))
     self.assertEqual(path.read_text(), before)
 
-  def test_server_trouble_is_network(self):
-    self.login(expires_in=-5)
-    with mock.patch.object(limit.urllib.request, "urlopen", side_effect=http_error(503)):
-      self.assertEqual(limit.renew(NOW)[2], "network")
-    with mock.patch.object(limit.urllib.request, "urlopen", side_effect=OSError("down")):
-      self.assertEqual(limit.renew(NOW)[2], "network")
-
-  def test_garbage_answer_is_network_and_file_untouched(self):
+  def test_garbage_answer_is_an_unknown_outcome_and_file_untouched(self):
     path = self.login(expires_in=-5)
     before = path.read_text()
     with mock.patch.object(limit.urllib.request, "urlopen", lambda *a, **k: FakeResponse({"oops": 1})):
-      self.assertEqual(limit.renew(NOW)[2], "network")
+      self.assertEqual(limit.renew(NOW)[2], "recover")
     self.assertEqual(path.read_text(), before)
 
   def test_no_refresh_token_or_no_file(self):
@@ -478,6 +471,42 @@ class Renew(Sandbox):
     self.assertEqual(limit.renew(NOW)[2], "expired")
     (self.claude / ".credentials.json").unlink()
     self.assertEqual(limit.renew(NOW)[2], "auth")
+
+  def test_an_unknown_outcome_is_a_recovery_state_and_the_exchange_is_over(self):
+    # The request was sent; whether the provider rotated the token is not known.
+    path = self.login(expires_in=-5)
+    before = path.read_bytes()
+    release = threading.Event()
+    self.addCleanup(release.set)
+    seen = {}
+
+    def stalled(request, timeout=0):
+      seen["locks"] = self.locks()
+      release.wait(30)
+      return FakeResponse(self.answer())
+
+    alive = threading.active_count()
+    with mock.patch.object(limit, "RENEW_DEADLINE", 0.2), mock.patch.object(limit.urllib.request, "urlopen", stalled):
+      self.assertEqual(limit.renew(NOW), ("", 0, "recover"))
+    self.assertEqual(threading.active_count(), alive)  # nothing left running that could get a late answer
+    self.assertEqual(seen["locks"], {".oauth_refresh.lock": True, "legacy": True, ".storage-write.lock": True})
+    self.assertEqual(self.locks(), {".oauth_refresh.lock": False, "legacy": False, ".storage-write.lock": False})
+    self.assertEqual(path.read_bytes(), before)
+    state = {}
+    with mock.patch.object(limit.urllib.request, "urlopen", side_effect=ConnectionResetError("cut off")):
+      self.assertEqual(limit.renewed(state, NOW), ("", "recover"))
+    self.assertEqual(state["renewError"], "recover")
+
+  def test_known_outcomes_are_not_recovery_states(self):
+    self.login(expires_in=-5)
+    for failure, error in ((http_error(400), "expired"), (http_error(429), "network"), (http_error(503), "recover"),
+                           (urllib.error.URLError(limit.socket.gaierror("no such host")), "network"),
+                           (urllib.error.URLError(ConnectionRefusedError()), "network"),
+                           (urllib.error.URLError(TimeoutError("timed out")), "recover")):
+      with mock.patch.object(limit.urllib.request, "urlopen", side_effect=failure):
+        self.assertEqual(limit.renew(NOW)[2], error, failure)
+    with mock.patch.object(limit.urllib.request, "urlopen", lambda *a, **k: FakeResponse({"oops": 1})):
+      self.assertEqual(limit.renew(NOW)[2], "recover")
 
   def test_a_rotation_that_was_not_saved_is_a_failure_not_a_temporary_success(self):
     # The old refresh token on disk is dead once traded: handing out the new
@@ -1231,6 +1260,12 @@ class BoundedReads(unittest.TestCase):
     with mock.patch.object(limit.urllib.request, "urlopen", refused):
       with self.assertRaises(limit.urllib.error.HTTPError):
         limit.fetch_json("request", 5)
+
+  def test_the_alarm_is_put_back_after_the_request(self):
+    with mock.patch.object(limit.urllib.request, "urlopen", lambda *a, **k: FakeResponse({"a": 1})):
+      self.assertEqual(limit.fetch_json("request", 5), {"a": 1})
+    self.assertEqual(limit.signal.getitimer(limit.signal.ITIMER_REAL)[0], 0)
+    self.assertEqual(limit.signal.getsignal(limit.signal.SIGALRM), limit.signal.SIG_DFL)
 
   def test_every_provider_read_goes_through_the_bounded_one(self):
     source = Path(limit.__file__).read_text()

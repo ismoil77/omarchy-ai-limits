@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.1.6
+
+- A request is ended from inside at its deadline (an alarm in the same thread) and its connection
+  closed; no thread is left behind that could still receive an answer. For the opt-in renewal this
+  means the exchange is over before Claude Code's locks are released.
+- New state `recover`: the renewal request was sent and its outcome is unknown (deadline, broken
+  connection, server error). The provider may have rotated the token, so the widget says that the
+  sign-in may be lost and to run claude, instead of a generic network error.
+
 ## 3.1.5
 
 - Opt-in renewal takes all of Claude Code's locks, its storage write lock included, before the
