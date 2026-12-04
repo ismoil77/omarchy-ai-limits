@@ -479,20 +479,46 @@ class Renew(Sandbox):
     (self.claude / ".credentials.json").unlink()
     self.assertEqual(limit.renew(NOW)[2], "auth")
 
-  def test_unwritable_file_still_returns_the_new_token(self):
-    self.login(expires_in=-5)
-    with mock.patch.object(limit.urllib.request, "urlopen", lambda *a, **k: FakeResponse(self.answer())), \
-         mock.patch.object(limit, "save_login", side_effect=OSError("read-only")):
-      access, _, error = limit.renew(NOW)
-    self.assertEqual((access, error), ("new-access", "writefail"))
-
-  def test_a_lost_pair_is_used_once_then_reported(self):
+  def test_a_rotation_that_was_not_saved_is_a_failure_not_a_temporary_success(self):
+    # The old refresh token on disk is dead once traded: handing out the new
+    # access token for this run would hide a broken sign-in.
     self.login(expires_in=-5)
     state = {}
     with mock.patch.object(limit.urllib.request, "urlopen", lambda *a, **k: FakeResponse(self.answer())), \
          mock.patch.object(limit, "save_login", side_effect=OSError("read-only")):
-      self.assertEqual(limit.renewed(state, NOW), ("new-access", ""))
+      self.assertEqual(limit.renew(NOW), ("", 0, "writefail"))
+      self.assertEqual(limit.renewed(state, NOW), ("", "writefail"))
       self.assertEqual(limit.renewed(state, NOW + 5), ("", "writefail"))
+
+  def test_nothing_is_traded_while_claude_code_holds_any_of_its_locks(self):
+    self.login(expires_in=-5)
+    for held in (self.claude / ".oauth_refresh.lock", Path(str(self.claude) + ".lock"), self.claude / ".storage-write.lock"):
+      held.mkdir()
+      with mock.patch.object(limit, "STORAGE_LOCK_WAIT", 0.1), \
+           mock.patch.object(limit.urllib.request, "urlopen", side_effect=AssertionError("token traded without the lock")):
+        self.assertEqual(limit.renew(time.time()), ("", 0, "network"))
+      self.assertTrue(held.is_dir())  # not ours to remove
+      held.rmdir()
+      self.assertEqual(self.locks(), {".oauth_refresh.lock": False, "legacy": False, ".storage-write.lock": False})
+    self.assertEqual(self.saved()["claudeAiOauth"]["refreshToken"], "old-refresh")
+
+  def test_a_lock_taken_over_during_the_request_stops_the_write_and_is_left_alone(self):
+    path = self.login(expires_in=-5)
+    before = path.read_bytes()
+    lock = self.claude / ".storage-write.lock"
+
+    def urlopen(request, timeout=0):
+      # The request outlived the lock: someone removed it as stale and holds it now.
+      lock.rmdir()
+      lock.mkdir()
+      os.utime(lock, (1, 1))
+      return FakeResponse(self.answer())
+
+    with mock.patch.object(limit.urllib.request, "urlopen", urlopen):
+      self.assertEqual(limit.renew(NOW), ("", 0, "writefail"))
+    self.assertEqual(path.read_bytes(), before)
+    self.assertTrue(lock.is_dir())  # theirs: not removed
+    lock.rmdir()
 
   def test_does_not_overwrite_a_login_claude_code_rotated_meanwhile(self):
     path = self.login(expires_in=-5)
@@ -504,7 +530,7 @@ class Renew(Sandbox):
 
     with mock.patch.object(limit.urllib.request, "urlopen", urlopen):
       access, _, error = limit.renew(NOW)
-    self.assertEqual((access, error), ("new-access", ""))
+    self.assertEqual((access, error), ("", "network"))
     self.assertEqual(self.saved()["claudeAiOauth"]["accessToken"], "cc-access")
     self.assertEqual(self.saved()["claudeAiOauth"]["refreshToken"], "cc-refresh")
 
@@ -528,40 +554,23 @@ class Renew(Sandbox):
 
     with mock.patch.object(limit.urllib.request, "urlopen", urlopen), mock.patch.object(Path, "replace", replace):
       self.assertEqual(limit.renew(NOW)[2], "")
-    self.assertEqual(seen["post"], {".oauth_refresh.lock": True, "legacy": True, ".storage-write.lock": False})
+    # The write lock is held before the token is traded: the save is secured first.
+    self.assertEqual(seen["post"], {".oauth_refresh.lock": True, "legacy": True, ".storage-write.lock": True})
     self.assertEqual(seen["write"], {".oauth_refresh.lock": True, "legacy": True, ".storage-write.lock": True})
     self.assertEqual(seen["mode"], 0o600)
     self.assertEqual(self.locks(), {".oauth_refresh.lock": False, "legacy": False, ".storage-write.lock": False})
     self.assertEqual(self.saved()["claudeAiOauth"]["accessToken"], "new-access")
 
-  def test_no_renewal_while_claude_code_is_renewing(self):
-    self.login(expires_in=-5)
-    for held in (self.claude / ".oauth_refresh.lock", Path(str(self.claude) + ".lock")):
-      held.mkdir()
-      with mock.patch.object(limit.urllib.request, "urlopen", side_effect=AssertionError("renewed anyway")):
-        self.assertEqual(limit.renew(time.time()), ("", 0, "network"))
-      self.assertTrue(held.is_dir())  # not ours to remove
-      held.rmdir()
-      self.assertEqual(self.locks(), {".oauth_refresh.lock": False, "legacy": False, ".storage-write.lock": False})
-
-  def test_no_write_while_claude_code_is_writing(self):
-    path = self.login()
-    before = path.read_bytes()
-    (self.claude / ".storage-write.lock").mkdir()
-    with mock.patch.object(limit, "STORAGE_LOCK_WAIT", 0.2), self.assertRaises(OSError):
-      limit.save_login({"accessToken": "ours", "refreshToken": "r"}, "old-refresh")
-    self.assertEqual(path.read_bytes(), before)
-    self.assertTrue((self.claude / ".storage-write.lock").is_dir())
-    self.assertFalse((self.claude / ".credentials.json.tmp").exists())
-
   def test_a_lock_left_by_a_dead_process_is_taken_over(self):
-    self.login()
+    self.login(expires_in=-10**9)
     lock = self.claude / ".storage-write.lock"
     lock.mkdir()
     old = time.time() - limit.STORAGE_LOCK_STALE - 5
     os.utime(lock, (old, old))
-    self.assertTrue(limit.save_login({"accessToken": "ours", "refreshToken": "r"}, "old-refresh"))
+    with mock.patch.object(limit.urllib.request, "urlopen", lambda *a, **k: FakeResponse(self.answer())):
+      self.assertEqual(limit.renew(time.time())[2], "")
     self.assertFalse(lock.exists())
+    self.assertEqual(self.saved()["claudeAiOauth"]["accessToken"], "new-access")
 
   def test_a_login_claude_code_stored_meanwhile_is_not_overwritten(self):
     self.login(refresh="cc-refresh", access="cc-access")

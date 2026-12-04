@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.1.5
+
+- Opt-in renewal takes all of Claude Code's locks, its storage write lock included, before the
+  credentials file is read and before the refresh token is traded, and keeps them until the new
+  pair is written. A busy lock now means nothing is traded at all.
+- Each lock is ownership-checked (inode and mtime of the directory made): a lock that was taken
+  over is neither relied on for the write nor removed.
+- A traded token that could not be saved is a failure ("sign-in could not be saved, run claude"),
+  no longer a success with a temporary token. The token request has 10 s, under the write lock's
+  stale time.
+
 ## 3.1.4
 
 - Opt-in renewal takes Claude Code's own locks: its refresh locks for the whole renewal (if Claude

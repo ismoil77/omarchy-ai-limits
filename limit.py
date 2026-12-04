@@ -106,6 +106,7 @@ RPC_TIMEOUT = 8
 REFRESH_LOCK_STALE = 60
 STORAGE_LOCK_STALE = 15
 STORAGE_LOCK_WAIT = 5
+RENEW_DEADLINE = 10  # the token request; under STORAGE_LOCK_STALE, so the write lock cannot go stale meanwhile
 MAX_BODY = 1 << 20  # a usage answer is a few kB
 # Codex reports each window's length; these are only for a missing one.
 CODEX_DEFAULT_MINUTES = {"primary": 300, "secondary": 10080}
@@ -302,7 +303,8 @@ def token():
 
 @contextlib.contextmanager
 def claude_lock(path, stale, wait=0):
-  """Hold one of Claude Code's own locks while the block runs.
+  """Hold one of Claude Code's own locks while the block runs; yields a
+  function that tells whether the lock is still ours.
 
   Claude Code guards its login with lock directories (the proper-lockfile
   scheme): whoever makes the directory holds the lock, mkdir being atomic, and
@@ -310,6 +312,11 @@ def claude_lock(path, stale, wait=0):
   older than `stale` seconds was left by a process that died and may be
   removed. Taking the same lock is the only way to keep Claude Code out: it
   waits, or backs off and reads the file again afterwards.
+
+  Ownership: the directory made here is remembered by inode and mtime. If
+  someone took the lock over (they would only after `stale` seconds), it is
+  another directory or was touched, the function says False, and the lock is
+  not removed on the way out: it is theirs.
 
   Raises OSError when the lock is still held after `wait` seconds."""
   deadline = time.monotonic() + wait
@@ -327,23 +334,32 @@ def claude_lock(path, stale, wait=0):
       if time.monotonic() >= deadline:
         raise
       time.sleep(0.05)
-  try:
-    yield
-  finally:
+  made = os.stat(path)
+
+  def owned():
     try:
-      os.rmdir(path)
+      now = os.stat(path)
     except OSError:
-      pass
+      return False
+    return (now.st_ino, now.st_mtime_ns) == (made.st_ino, made.st_mtime_ns)
+
+  try:
+    yield owned
+  finally:
+    if owned():
+      try:
+        os.rmdir(path)
+      except OSError:
+        pass
 
 
 def save_login(login, used_refresh):
   """Put the new login into the credentials file, keeping its symlink and
-  every other key it holds. Returns False, writing nothing, when the file now
+  every other key it holds. Returns False, writing nothing, when the file
   holds another refresh token than the one that was traded in.
 
-  Runs under Claude Code's storage write lock, the one it takes for every
-  change of this file: between the read below and the rename nothing of
-  Claude Code's can be written, so nothing of it can be overwritten.
+  The caller holds Claude Code's storage write lock (see renew), so between
+  the read below and the rename nothing of Claude Code's can be written.
 
   The staged file is 0600 from its creation, before any secret is in it, as
   Claude Code leaves the file itself. The mode is not copied from the old
@@ -352,47 +368,56 @@ def save_login(login, used_refresh):
   any ACL entries the folder hands down to new files."""
   path = credentials_path().resolve()
   tmp = path.with_name(path.name + ".tmp")
-  with claude_lock(CLAUDE_DIR / ".storage-write.lock", STORAGE_LOCK_STALE, STORAGE_LOCK_WAIT):
-    try:
-      whole = json.loads(path.read_bytes())
-      current = whole["claudeAiOauth"]
-    except (ValueError, KeyError, TypeError) as e:
-      raise OSError("credentials file unreadable") from e
-    if str(current.get("refreshToken") or "") != used_refresh:
-      return False
-    whole["claudeAiOauth"] = login
-    try:
-      tmp.unlink(missing_ok=True)
-      fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-      with os.fdopen(fd, "w") as f:
-        os.fchmod(f.fileno(), 0o600)
-        json.dump(whole, f)
-      tmp.replace(path)
-    finally:
-      tmp.unlink(missing_ok=True)  # it holds a login: never left behind
+  try:
+    whole = json.loads(path.read_bytes())
+    current = whole["claudeAiOauth"]
+  except (ValueError, KeyError, TypeError) as e:
+    raise OSError("credentials file unreadable") from e
+  if str(current.get("refreshToken") or "") != used_refresh:
+    return False
+  whole["claudeAiOauth"] = login
+  try:
+    tmp.unlink(missing_ok=True)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w") as f:
+      os.fchmod(f.fileno(), 0o600)
+      json.dump(whole, f)
+    tmp.replace(path)
+  finally:
+    tmp.unlink(missing_ok=True)  # it holds a login: never left behind
   return True
 
 
 def renew(now, used=""):
-  """renew_locked under Claude Code's refresh locks, the current one and the
-  one of older versions: the token is traded and stored while Claude Code can
-  do neither. If it holds a lock, it is renewing right now: nothing is done
-  here and its result is read from the file on the next run."""
+  """renew_locked with every lock Claude Code has for its login held from
+  before the file is read until after it is written: its refresh locks (the
+  current one and the one of older versions) and its storage write lock.
+
+  All are taken first. If one is busy, Claude Code is renewing or writing
+  right now: no request is sent, no token is spent, and the result is read
+  from the file on a later run. The refresh token is traded only once the
+  write is already secured, and the write happens only while the locks are
+  still ours."""
   try:
-    with claude_lock(CLAUDE_DIR / ".oauth_refresh.lock", REFRESH_LOCK_STALE), \
-         claude_lock(str(CLAUDE_DIR.resolve()) + ".lock", REFRESH_LOCK_STALE):
-      return renew_locked(now, used)
+    with claude_lock(CLAUDE_DIR / ".oauth_refresh.lock", REFRESH_LOCK_STALE) as refresh, \
+         claude_lock(str(CLAUDE_DIR.resolve()) + ".lock", REFRESH_LOCK_STALE) as legacy, \
+         claude_lock(CLAUDE_DIR / ".storage-write.lock", STORAGE_LOCK_STALE, STORAGE_LOCK_WAIT) as storage:
+      return renew_locked(now, used, lambda: refresh() and legacy() and storage())
   except OSError:
     return "", 0, "network"
 
 
-def renew_locked(now, used=""):
+def renew_locked(now, used="", owned=lambda: True):
   """Trade the refresh token for a fresh access token.
 
-  Returns (access, expires_at, error); "writefail" comes with a usable access
-  token: the new pair is good but could not be stored. Claude Code may have renewed in the
+  Returns (access, expires_at, error). Claude Code may have renewed in the
   meantime — the refresh token rotates, so the file is read again first and
   a newer pair found there is used as is, without a second renewal.
+
+  "writefail": the token was traded but the new pair is not in the file (the
+  locks were lost, or the write failed). The old refresh token on disk is dead
+  by then, so this is a failure, never a success with a temporary token: the
+  user has to sign in with claude again and must be told.
   `used` is the access token the caller just found dead.
   """
   try:
@@ -417,7 +442,7 @@ def renew_locked(now, used=""):
     "Content-Type": "application/json", "Accept": "application/json",
   })
   try:
-    answer = fetch_json(request, 15)
+    answer = fetch_json(request, RENEW_DEADLINE)
     access = str(answer["access_token"])
     expires_in = float(answer["expires_in"])
   except urllib.error.HTTPError as e:
@@ -436,10 +461,13 @@ def renew_locked(now, used=""):
   if answer.get("scope"):
     login["scopes"] = str(answer["scope"]).split()
   try:
-    save_login(login, refresh)
+    if not owned():
+      return "", 0, "writefail"
+    if not save_login(login, refresh):
+      # Another login is on disk (only possible if a lock was not honoured): it is not touched and is read on the next run.
+      return "", 0, "network"
   except OSError:
-    # The new pair is good but could not be stored: use it for this run only.
-    return access, now + expires_in, "writefail"
+    return "", 0, "writefail"
   return access, now + expires_in, ""
 
 
@@ -449,10 +477,6 @@ def renewed(state, now, used=""):
   if now < state.get("renewRetryAt", 0):
     return "", state.get("renewError") or "expired"
   access, _, error = renew(now, used)
-  if error == "writefail" and access:
-    state["renewRetryAt"] = now + REFRESH_RETRY
-    state["renewError"] = error
-    return access, ""
   if error:
     state["renewRetryAt"] = now + REFRESH_RETRY
     state["renewError"] = error

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "ismoil.ai-limits",
   "name": "AI limits",
-  "version": "3.1.4",
+  "version": "3.1.5",
   "author": "ismoil",
   "license": "MIT",
   "description": "Claude, Codex and Gemini limits in the bar, with a plain verdict, pace and forecast for every limit window. Knows Ultra, Max and Pro, counts usage from all your devices, and warns before a window runs out. English and Russian, readable for low vision.",
