@@ -508,6 +508,59 @@ class Renew(Sandbox):
     self.assertEqual(self.saved()["claudeAiOauth"]["accessToken"], "cc-access")
     self.assertEqual(self.saved()["claudeAiOauth"]["refreshToken"], "cc-refresh")
 
+  def claude_code_writes_during_the_save(self, change):
+    """Runs save_login; Claude Code rewrites the file after it was read, right before the swap."""
+    real = limit.exchange
+    calls = []
+
+    def racing(a, b):
+      if not calls:
+        whole = self.saved()
+        change(whole)
+        Path(b).write_text(json.dumps(whole))
+      calls.append(1)
+      return real(a, b)
+
+    with mock.patch.object(limit, "exchange", racing):
+      return limit.save_login({"accessToken": "ours", "refreshToken": "ours-refresh"}, "old-refresh")
+
+  def test_a_login_by_claude_code_during_the_save_is_not_overwritten(self):
+    self.login()
+    saved = self.claude_code_writes_during_the_save(
+      lambda whole: whole.update(claudeAiOauth={"accessToken": "cc-access", "refreshToken": "cc-refresh"}))
+    self.assertFalse(saved)
+    self.assertEqual(self.saved()["claudeAiOauth"], {"accessToken": "cc-access", "refreshToken": "cc-refresh"})
+    self.assertFalse((self.claude / ".credentials.json.tmp").exists())
+
+  def test_another_change_by_claude_code_during_the_save_is_kept(self):
+    self.login()
+    saved = self.claude_code_writes_during_the_save(lambda whole: whole.update(mcpOAuth={"new": "server"}))
+    self.assertTrue(saved)
+    self.assertEqual(self.saved()["mcpOAuth"], {"new": "server"})
+    self.assertEqual(self.saved()["other"], {"keep": "me"})
+    self.assertEqual(self.saved()["claudeAiOauth"]["accessToken"], "ours")
+    self.assertFalse((self.claude / ".credentials.json.tmp").exists())
+
+  def test_without_an_atomic_swap_a_change_during_the_save_is_still_kept(self):
+    path = self.login()
+    reads = []
+    real = Path.read_bytes
+
+    def read_bytes(p):
+      data = real(p)
+      if p.name == ".credentials.json":
+        reads.append(1)
+        if len(reads) == 1:  # Claude Code writes right after the first read
+          whole = json.loads(data)
+          whole["mcpOAuth"] = {"new": "server"}
+          path.write_text(json.dumps(whole))
+      return data
+
+    with mock.patch.object(limit, "exchange", return_value=False), mock.patch.object(Path, "read_bytes", read_bytes):
+      self.assertTrue(limit.save_login({"accessToken": "ours", "refreshToken": "r"}, "old-refresh"))
+    self.assertEqual(self.saved()["mcpOAuth"], {"new": "server"})
+    self.assertEqual(self.saved()["claudeAiOauth"]["accessToken"], "ours")
+
   def test_save_login_keeps_the_mode_and_the_symlink(self):
     for mode in (0o640, 0o400):
       path = self.login()

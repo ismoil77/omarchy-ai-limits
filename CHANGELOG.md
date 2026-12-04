@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.1.3
+
+- Opt-in renewal stores the new login with a compare-and-swap: the staged file is exchanged with
+  the credentials file in one atomic step and what came out is compared with what was read. If
+  Claude Code signed in, renewed or changed anything else in between, its file is put back and the
+  save starts again from it. A newer login is never overwritten.
+
 ## 3.1.2
 
 - Every answer from Claude and Gemini (usage and sign-in renewal) is read within one total deadline

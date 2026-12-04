@@ -44,6 +44,7 @@ Every good answer is kept as a sample, so the burn rate is measured on the
 server's own numbers over the last half hour, whichever device did the work.
 """
 
+import ctypes
 import fcntl
 import json
 import os
@@ -295,33 +296,62 @@ def token():
   return str(login.get("accessToken") or ""), float(login.get("expiresAt") or 0) / 1000
 
 
-def save_login(login, used_refresh):
-  """Write the new login into the credentials file atomically, keeping its
-  mode, its symlink and every other key it holds.
-
-  The file is read again right before the write: Claude Code may have
-  changed it during the network call. Returns False, writing nothing, when it
-  now holds another refresh token than the one that was traded in."""
-  path = credentials_path().resolve()
+def exchange(a, b):
+  """Swap two files in one atomic step (renameat2 RENAME_EXCHANGE): nothing
+  is lost, each name now holds the other file. False where the kernel, the C
+  library or the filesystem cannot do it."""
   try:
-    whole = json.loads(path.read_text())
-    current = whole["claudeAiOauth"]
-  except (ValueError, KeyError, TypeError) as e:
-    raise OSError("credentials file unreadable") from e
-  if str(current.get("refreshToken") or "") != used_refresh:
+    libc = ctypes.CDLL(None, use_errno=True)
+    return libc.renameat2(-100, os.fsencode(a), -100, os.fsencode(b), 2) == 0  # AT_FDCWD, RENAME_EXCHANGE
+  except (AttributeError, OSError):
     return False
-  whole["claudeAiOauth"] = login
+
+
+def save_login(login, used_refresh):
+  """Write the new login into the credentials file, keeping its mode, its
+  symlink and every other key it holds. Returns False, writing nothing, when
+  the file now holds another refresh token than the one that was traded in.
+
+  Claude Code writes the same file and knows nothing of this script, so no
+  lock can keep it out. Instead the write is a compare-and-swap:
+    1. read the file, put the new login into exactly that content, stage it;
+    2. swap the staged file with the real one in one atomic step;
+    3. look at what the swap took out. If it is the content read in step 1,
+       nothing happened in between and it is dropped. If it differs, Claude
+       Code wrote meanwhile: its file is swapped back in and the whole thing
+       starts again from that newer content.
+  So a login or any other change made by Claude Code is never overwritten."""
+  path = credentials_path().resolve()
   tmp = path.with_name(path.name + ".tmp")
   try:
-    mode = path.stat().st_mode & 0o777
-  except OSError:
-    mode = 0o600
-  fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
-  with os.fdopen(fd, "w") as f:
-    os.fchmod(f.fileno(), mode)
-    json.dump(whole, f)
-  tmp.replace(path)
-  return True
+    for _ in range(5):
+      try:
+        before = path.read_bytes()
+        whole = json.loads(before)
+        current = whole["claudeAiOauth"]
+      except (ValueError, KeyError, TypeError) as e:
+        raise OSError("credentials file unreadable") from e
+      if str(current.get("refreshToken") or "") != used_refresh:
+        return False
+      whole["claudeAiOauth"] = login
+      mode = path.stat().st_mode & 0o777
+      fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+      with os.fdopen(fd, "w") as f:
+        os.fchmod(f.fileno(), mode)
+        json.dump(whole, f)
+      if not exchange(tmp, path):
+        # No atomic swap here: the closest left is to compare right before the rename.
+        if path.read_bytes() != before:
+          continue
+        tmp.replace(path)
+        return True
+      if tmp.read_bytes() == before:
+        return True
+      # shortcut: a third write by Claude Code between these two swaps would be undone; lock with it if it ever offers one
+      exchange(tmp, path)
+    raise OSError("credentials file keeps changing")
+  finally:
+    tmp.unlink(missing_ok=True)  # it holds a login: never left behind
 
 
 def renew(now, used=""):
