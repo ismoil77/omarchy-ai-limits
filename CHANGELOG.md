@@ -1,11 +1,17 @@
 # Changelog
 
+## 3.1.4
+
+- Opt-in renewal takes Claude Code's own locks: its refresh locks for the whole renewal (if Claude
+  Code is renewing, the widget does nothing and reads the result later) and its storage write lock
+  around the read, the check and the rename of the credentials file. The atomic-exchange write of
+  3.1.3 is gone.
+- The staged credentials file is 0600 from its creation. The old mode is no longer copied: under an
+  ACL its group bits are the mask, and copying them could open the login to a group.
+
 ## 3.1.3
 
-- Opt-in renewal stores the new login with a compare-and-swap: the staged file is exchanged with
-  the credentials file in one atomic step and what came out is compared with what was read. If
-  Claude Code signed in, renewed or changed anything else in between, its file is put back and the
-  save starts again from it. A newer login is never overwritten.
+- Superseded by 3.1.4.
 
 ## 3.1.2
 

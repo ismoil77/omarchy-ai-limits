@@ -508,70 +508,82 @@ class Renew(Sandbox):
     self.assertEqual(self.saved()["claudeAiOauth"]["accessToken"], "cc-access")
     self.assertEqual(self.saved()["claudeAiOauth"]["refreshToken"], "cc-refresh")
 
-  def claude_code_writes_during_the_save(self, change):
-    """Runs save_login; Claude Code rewrites the file after it was read, right before the swap."""
-    real = limit.exchange
-    calls = []
+  def locks(self):
+    return {name: (Path(str(self.claude) + ".lock") if name == "legacy" else self.claude / name).is_dir()
+            for name in (".oauth_refresh.lock", "legacy", ".storage-write.lock")}
 
-    def racing(a, b):
-      if not calls:
-        whole = self.saved()
-        change(whole)
-        Path(b).write_text(json.dumps(whole))
-      calls.append(1)
-      return real(a, b)
+  def test_the_token_is_traded_and_stored_under_claude_codes_locks(self):
+    self.login(expires_in=-5)
+    seen = {}
+    real_replace = Path.replace
 
-    with mock.patch.object(limit, "exchange", racing):
-      return limit.save_login({"accessToken": "ours", "refreshToken": "ours-refresh"}, "old-refresh")
+    def urlopen(request, timeout=0):
+      seen["post"] = self.locks()
+      return FakeResponse(self.answer())
 
-  def test_a_login_by_claude_code_during_the_save_is_not_overwritten(self):
-    self.login()
-    saved = self.claude_code_writes_during_the_save(
-      lambda whole: whole.update(claudeAiOauth={"accessToken": "cc-access", "refreshToken": "cc-refresh"}))
-    self.assertFalse(saved)
-    self.assertEqual(self.saved()["claudeAiOauth"], {"accessToken": "cc-access", "refreshToken": "cc-refresh"})
-    self.assertFalse((self.claude / ".credentials.json.tmp").exists())
+    def replace(src, dst):
+      seen["write"] = self.locks()
+      seen["mode"] = stat.S_IMODE(src.stat().st_mode)
+      return real_replace(src, dst)
 
-  def test_another_change_by_claude_code_during_the_save_is_kept(self):
-    self.login()
-    saved = self.claude_code_writes_during_the_save(lambda whole: whole.update(mcpOAuth={"new": "server"}))
-    self.assertTrue(saved)
-    self.assertEqual(self.saved()["mcpOAuth"], {"new": "server"})
-    self.assertEqual(self.saved()["other"], {"keep": "me"})
-    self.assertEqual(self.saved()["claudeAiOauth"]["accessToken"], "ours")
-    self.assertFalse((self.claude / ".credentials.json.tmp").exists())
+    with mock.patch.object(limit.urllib.request, "urlopen", urlopen), mock.patch.object(Path, "replace", replace):
+      self.assertEqual(limit.renew(NOW)[2], "")
+    self.assertEqual(seen["post"], {".oauth_refresh.lock": True, "legacy": True, ".storage-write.lock": False})
+    self.assertEqual(seen["write"], {".oauth_refresh.lock": True, "legacy": True, ".storage-write.lock": True})
+    self.assertEqual(seen["mode"], 0o600)
+    self.assertEqual(self.locks(), {".oauth_refresh.lock": False, "legacy": False, ".storage-write.lock": False})
+    self.assertEqual(self.saved()["claudeAiOauth"]["accessToken"], "new-access")
 
-  def test_without_an_atomic_swap_a_change_during_the_save_is_still_kept(self):
+  def test_no_renewal_while_claude_code_is_renewing(self):
+    self.login(expires_in=-5)
+    for held in (self.claude / ".oauth_refresh.lock", Path(str(self.claude) + ".lock")):
+      held.mkdir()
+      with mock.patch.object(limit.urllib.request, "urlopen", side_effect=AssertionError("renewed anyway")):
+        self.assertEqual(limit.renew(time.time()), ("", 0, "network"))
+      self.assertTrue(held.is_dir())  # not ours to remove
+      held.rmdir()
+      self.assertEqual(self.locks(), {".oauth_refresh.lock": False, "legacy": False, ".storage-write.lock": False})
+
+  def test_no_write_while_claude_code_is_writing(self):
     path = self.login()
-    reads = []
-    real = Path.read_bytes
+    before = path.read_bytes()
+    (self.claude / ".storage-write.lock").mkdir()
+    with mock.patch.object(limit, "STORAGE_LOCK_WAIT", 0.2), self.assertRaises(OSError):
+      limit.save_login({"accessToken": "ours", "refreshToken": "r"}, "old-refresh")
+    self.assertEqual(path.read_bytes(), before)
+    self.assertTrue((self.claude / ".storage-write.lock").is_dir())
+    self.assertFalse((self.claude / ".credentials.json.tmp").exists())
 
-    def read_bytes(p):
-      data = real(p)
-      if p.name == ".credentials.json":
-        reads.append(1)
-        if len(reads) == 1:  # Claude Code writes right after the first read
-          whole = json.loads(data)
-          whole["mcpOAuth"] = {"new": "server"}
-          path.write_text(json.dumps(whole))
-      return data
+  def test_a_lock_left_by_a_dead_process_is_taken_over(self):
+    self.login()
+    lock = self.claude / ".storage-write.lock"
+    lock.mkdir()
+    old = time.time() - limit.STORAGE_LOCK_STALE - 5
+    os.utime(lock, (old, old))
+    self.assertTrue(limit.save_login({"accessToken": "ours", "refreshToken": "r"}, "old-refresh"))
+    self.assertFalse(lock.exists())
 
-    with mock.patch.object(limit, "exchange", return_value=False), mock.patch.object(Path, "read_bytes", read_bytes):
-      self.assertTrue(limit.save_login({"accessToken": "ours", "refreshToken": "r"}, "old-refresh"))
-    self.assertEqual(self.saved()["mcpOAuth"], {"new": "server"})
-    self.assertEqual(self.saved()["claudeAiOauth"]["accessToken"], "ours")
+  def test_a_login_claude_code_stored_meanwhile_is_not_overwritten(self):
+    self.login(refresh="cc-refresh", access="cc-access")
+    self.assertFalse(limit.save_login({"accessToken": "ours", "refreshToken": "r"}, "old-refresh"))
+    self.assertEqual(self.saved()["claudeAiOauth"]["accessToken"], "cc-access")
+    self.assertFalse((self.claude / ".credentials.json.tmp").exists())
 
-  def test_save_login_keeps_the_mode_and_the_symlink(self):
-    for mode in (0o640, 0o400):
+  def test_the_saved_login_is_private_whatever_the_old_mode_was(self):
+    # Under an ACL the old file's group bits are the ACL mask: copying them would open the login.
+    for mode in (0o664, 0o640, 0o400):
       path = self.login()
       path.chmod(mode)
       self.assertTrue(limit.save_login({"accessToken": "a", "refreshToken": "r"}, "old-refresh"))
-      self.assertEqual(stat.S_IMODE(path.stat().st_mode), mode)
+      self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
       self.assertEqual(self.saved()["other"], {"keep": "me"})
+
+  def test_save_login_keeps_the_symlink(self):
+    path = self.login()
     real = self.claude / "real.json"
     path.replace(real)
     path.symlink_to(real)
-    self.assertTrue(limit.save_login({"accessToken": "b", "refreshToken": "r2"}, "r"))
+    self.assertTrue(limit.save_login({"accessToken": "b", "refreshToken": "r2"}, "old-refresh"))
     self.assertTrue(path.is_symlink())
     self.assertEqual(json.loads(real.read_text())["claudeAiOauth"]["accessToken"], "b")
 
