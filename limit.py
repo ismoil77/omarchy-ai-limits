@@ -15,7 +15,8 @@ one JSON object:
   providers  list     detected providers, in a fixed order, each:
     id, name, tool, cmd   "claude", "Claude", "Claude Code", "claude"
     ok         bool     the numbers are current: fetched without error, or
-                        within the last 5 minutes
+                        within the last 10 minutes; never true while the
+                        sign-in may be lost ("recover", "writefail")
     error      string   "", "auth", "expired", "forbidden", "writefail", "recover",
                         "ratelimit", "network", "unavailable", "cache",
                         "internal", "http <n>"
@@ -107,6 +108,9 @@ RPC_TIMEOUT = 8
 REFRESH_LOCK_STALE = 60
 STORAGE_LOCK_STALE = 15
 STORAGE_LOCK_WAIT = 5
+# The sign-in itself may be broken (see renew_locked). Never hidden behind numbers that are still fresh:
+# "ok" is false at once, so the bar, the popup and the tooltip all show the state.
+SIGN_IN_AT_RISK = ("recover", "writefail")
 RENEW_DEADLINE = 10  # the token request; under STORAGE_LOCK_STALE, so the write lock cannot go stale meanwhile
 MAX_BODY = 1 << 20  # a usage answer is a few kB
 # Codex reports each window's length; these are only for a missing one.
@@ -995,7 +999,7 @@ def poll(pid, now, force, renew_login, shown=True):
   return {
     "id": pid,
     **PROVIDERS[pid],
-    "ok": bool(out) and (error == "" or now - state.get("fetchedAt", 0) < STALE_AFTER),
+    "ok": bool(out) and error not in SIGN_IN_AT_RISK and (error == "" or now - state.get("fetchedAt", 0) < STALE_AFTER),
     "error": error,
     "fetchedAt": state.get("fetchedAt", 0),
     # Claude's plan is read fresh: an upgrade shows before the next fetch.

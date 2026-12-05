@@ -748,6 +748,14 @@ class Run(Sandbox):
     forced = self.run_with(now=NOW + 11, fetch=lambda a: self.windows_future(), force=True)
     self.assertTrue(forced["ok"])
 
+  def test_a_sign_in_at_risk_is_never_hidden_behind_fresh_numbers(self):
+    self.login()
+    self.run_with(fetch=lambda a: self.windows_future())
+    for later, kind in ((300, "recover"), (600, "writefail")):
+      out = self.run_with(now=NOW + later, fetch=lambda a: (_ for _ in ()).throw(limit.Failure(kind)))
+      self.assertEqual((out["ok"], out["error"]), (False, kind))
+      self.assertTrue(out["windows"])  # the numbers are still there, marked as not current
+
   def test_stale_numbers_count_as_current_for_ten_minutes(self):
     self.login()
     self.run_with(fetch=lambda a: self.windows_future())

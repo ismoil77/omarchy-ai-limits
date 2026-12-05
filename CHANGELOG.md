@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.1.7
+
+- A sign-in that may be lost (`recover`, `writefail`) is shown at once on the bar, in the popup and
+  in the tooltip, also while the last numbers are still fresh. Before, numbers younger than ten
+  minutes hid the state.
+
 ## 3.1.6
 
 - A request is ended from inside at its deadline (an alarm in the same thread) and its connection
