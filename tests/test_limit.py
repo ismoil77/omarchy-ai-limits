@@ -269,6 +269,75 @@ class Hardening(Sandbox):
     self.assertEqual(kwargs["env"]["PATH"], limit.runtime_env()["PATH"])
 
 
+class Links(Sandbox):
+  """Nothing outside the cache folder is read, written or chmod-ed through a link."""
+
+  def outside(self):
+    target = Path(self.tmp.name) / "outside"
+    target.mkdir()
+    os.chmod(target, 0o755)
+    victim = target / "victim"
+    victim.write_text("precious")
+    os.chmod(victim, 0o644)
+    return target, victim
+
+  def untouched(self, target, victim):
+    self.assertEqual(victim.read_text(), "precious")
+    self.assertEqual(stat.S_IMODE(victim.stat().st_mode), 0o644)
+    self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o755)
+    self.assertEqual(sorted(f.name for f in target.iterdir()), ["victim"])
+
+  def test_a_cache_folder_that_is_a_link_is_refused(self):
+    target, victim = self.outside()
+    self.cache.symlink_to(target)
+    self.login()
+    with mock.patch.object(limit.urllib.request, "urlopen", side_effect=AssertionError("asked anyway")), \
+         mock.patch.dict(limit.DETECTORS, {"codex": lambda: False, "gemini": lambda: False}):
+      out = limit.run(force=True, select="claude")
+    self.assertEqual([(p["id"], p["ok"], p["error"]) for p in out["providers"]], [("claude", False, "cache")])
+    with self.assertRaises(OSError):
+      limit.save_state("claude", {})
+    self.assertEqual(limit.load_state("claude"), {})
+    self.untouched(target, victim)
+
+  def test_files_that_are_links_are_replaced_or_refused_never_followed(self):
+    target, victim = self.outside()
+    self.cache.mkdir()
+    for name in ("state-claude.json", "state-claude.json.tmp", "selected", "selected.tmp"):
+      (self.cache / name).symlink_to(victim)
+    self.assertEqual(limit.load_state("claude"), {})   # not read through the link
+    self.assertEqual(limit.read_selected(), "")
+    limit.save_state("claude", {"plan": "Max"})
+    limit.write_selected("claude")
+    self.assertFalse((self.cache / "state-claude.json").is_symlink())
+    self.assertEqual(limit.load_state("claude")["plan"], "Max")
+    self.assertEqual(limit.read_selected(), "claude")
+    self.untouched(target, victim)
+
+  def test_a_lock_that_is_a_link_is_refused(self):
+    target, victim = self.outside()
+    self.cache.mkdir()
+    (self.cache / "lock").symlink_to(victim)
+    with mock.patch.dict(limit.DETECTORS, {"claude": lambda: True, "codex": lambda: False, "gemini": lambda: False}):
+      out = limit.run()
+    self.assertEqual(out["providers"][0]["error"], "cache")
+    self.untouched(target, victim)
+
+  def test_a_legacy_folder_or_file_that_is_a_link_is_left_alone(self):
+    target, victim = self.outside()
+    legacy = self.cache.parent / "legacy-cache"
+    legacy.symlink_to(target)
+    limit.migrate_legacy()
+    self.untouched(target, victim)
+    legacy.unlink()
+    legacy.mkdir()
+    (legacy / "state.json").symlink_to(victim)
+    (legacy / "other").symlink_to(victim)
+    limit.migrate_legacy()
+    self.assertFalse(limit.state_path("claude").exists())
+    self.untouched(target, victim)
+
+
 class Damaged(Sandbox):
   def test_a_corrupt_or_foreign_state_file_gives_an_empty_state(self):
     self.cache.mkdir(parents=True)

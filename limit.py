@@ -53,6 +53,7 @@ import select
 import shutil
 import signal
 import socket
+import stat
 import subprocess
 import sys
 import time
@@ -184,7 +185,7 @@ def load_state(pid):
   Fields the run does arithmetic on are checked, so one bad value cannot
   crash the whole run."""
   try:
-    state = json.loads(state_path(pid).read_text())
+    state = json.loads(read_private(state_path(pid)))
   except Exception:
     return {}
   if not isinstance(state, dict):
@@ -202,22 +203,67 @@ def load_state(pid):
   return state
 
 
+@contextlib.contextmanager
+def private_dir(path, create=True):
+  """An open handle on a cache folder, for every file operation inside it.
+
+  The folder is opened itself, never through a link (O_NOFOLLOW), must belong
+  to this user, and is made owner-only through the handle. Files are then
+  reached by name relative to the handle (see open_in): whatever a path
+  could be swapped for, nothing outside this one folder is read, written or
+  has its permissions changed. OSError when the folder is a link or not ours."""
+  if create:
+    Path(path).mkdir(mode=0o700, parents=True, exist_ok=True)
+  fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+  try:
+    if os.fstat(fd).st_uid != os.getuid():
+      raise PermissionError("%s belongs to someone else" % path)
+    os.fchmod(fd, 0o700)
+    yield fd
+  finally:
+    os.close(fd)
+
+
+def open_in(folder, name, flags):
+  """Open a regular file inside `folder` (a private_dir handle), owner-only.
+  A link, a pipe or a folder under that name is refused, not followed."""
+  fd = os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=folder)
+  try:
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+      raise OSError("%s is not a regular file" % name)
+    os.fchmod(fd, 0o600)
+  except OSError:
+    os.close(fd)
+    raise
+  return fd
+
+
 def make_cache_dir():
   """The cache holds usage and account data: owner-only, whatever the umask
   and whatever an older version left behind."""
-  CACHE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
-  os.chmod(CACHE_DIR, 0o700)
+  with private_dir(CACHE_DIR):
+    pass
+
+
+def read_private(path):
+  with private_dir(path.parent, create=False) as folder, os.fdopen(open_in(folder, path.name, os.O_RDONLY)) as f:
+    return f.read(MAX_BODY)
 
 
 def write_private(path, text):
   """Write atomically into a file only the owner can read."""
-  tmp = path.with_name(path.name + ".tmp")
-  fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-  with os.fdopen(fd, "w") as f:
-    # A leftover .tmp keeps the mode it was made with: set it, do not trust O_CREAT.
-    os.fchmod(f.fileno(), 0o600)
-    f.write(text)
-  tmp.replace(path)
+  tmp = path.name + ".tmp"
+  with private_dir(path.parent) as folder:
+    try:
+      os.unlink(tmp, dir_fd=folder)  # a leftover, or a link put there: removed itself, never written through
+    except FileNotFoundError:
+      pass
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=folder)
+    with os.fdopen(fd, "w") as f:
+      os.fchmod(f.fileno(), 0o600)
+      f.write(text)
+    # rename replaces a link standing at the name, it does not write through it.
+    os.replace(tmp, path.name, src_dir_fd=folder, dst_dir_fd=folder)
 
 
 def save_state(pid, state):
@@ -227,18 +273,22 @@ def save_state(pid, state):
 def migrate_legacy():
   """The widget used to be Claude-only, with one state file in its own folder:
   keep its samples and the learned weekly ratio."""
-  old = LEGACY_CACHE_DIR / "state.json"
   new = state_path("claude")
-  if LEGACY_CACHE_DIR == CACHE_DIR or not old.exists():
+  if LEGACY_CACHE_DIR == CACHE_DIR:
     return
   try:
     # Older versions wrote it under the default umask: close it.
-    os.chmod(LEGACY_CACHE_DIR, 0o700)
-    for f in LEGACY_CACHE_DIR.iterdir():
-      if f.is_file():
-        os.chmod(f, 0o600)
-    if not new.exists():
-      write_private(new, old.read_text())
+    with private_dir(LEGACY_CACHE_DIR, create=False) as folder:
+      old = None
+      for name in os.listdir(folder):
+        try:
+          with os.fdopen(open_in(folder, name, os.O_RDONLY)) as f:
+            if name == "state.json":
+              old = f.read(MAX_BODY)
+        except OSError:
+          pass  # a link or a folder: left alone
+    if old is not None and not new.exists():
+      write_private(new, old)
   except OSError:
     pass
 
@@ -249,7 +299,7 @@ def selected_path():
 
 def read_selected():
   try:
-    return selected_path().read_text().strip()
+    return read_private(selected_path()).strip()
   except OSError:
     return ""
 
@@ -257,7 +307,6 @@ def read_selected():
 def write_selected(pid):
   if pid not in PROVIDERS:
     return
-  make_cache_dir()
   write_private(selected_path(), pid)
 
 
@@ -1017,22 +1066,30 @@ def poll_safely(pid, now, force, renew_login, shown=True):
   try:
     return poll(pid, now, force, renew_login, shown)
   except Exception:
-    return {
-      "id": pid, **PROVIDERS[pid], "ok": False, "error": "internal", "fetchedAt": 0, "plan": "",
-      "windows": [], "extra": None, "ratio": RATIO_PRIOR, "ratioSpan": 0, "ratioSource": "prior",
-    }
+    return blank(pid, "internal")
+
+
+def blank(pid, error):
+  return {
+    "id": pid, **PROVIDERS[pid], "ok": False, "error": error, "fetchedAt": 0, "plan": "",
+    "windows": [], "extra": None, "ratio": RATIO_PRIOR, "ratioSpan": 0, "ratioSource": "prior",
+  }
 
 
 def run(force=False, renew=False, only=None, select=None):
-  make_cache_dir()
   now = time.time()
-  with os.fdopen(os.open(CACHE_DIR / "lock", os.O_WRONLY | os.O_CREAT, 0o600), "w") as lock:
-    os.fchmod(lock.fileno(), 0o600)
+  ids = [p for p in PROVIDERS if (only is None or p in only) and DETECTORS[p]()]
+  try:
+    with private_dir(CACHE_DIR) as folder:
+      lock = os.fdopen(open_in(folder, "lock", os.O_WRONLY | os.O_CREAT), "w")
+  except OSError:
+    # The cache folder or the lock is a link or not ours: nothing is touched, nothing is asked.
+    return {"selected": "", "providers": [blank(p, "cache") for p in ids]}
+  with lock:
     fcntl.flock(lock, fcntl.LOCK_EX)
     migrate_legacy()
     if select:
       write_selected(select)  # under the lock: two bars may pick at once
-    ids = [p for p in PROVIDERS if (only is None or p in only) and DETECTORS[p]()]
     chosen = read_selected()
     selected = chosen if chosen in ids else (ids[0] if ids else "")
     # A forced refresh (a click) asks every AI; the timer favours the one on the bar.

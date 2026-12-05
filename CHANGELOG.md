@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.1.8
+
+- The cache is link-safe. Its folder is opened itself (never through a link), must belong to the
+  user, and every file in it is reached by name relative to that open folder with `O_NOFOLLOW`:
+  state files, the selection, the lock, temp files, and the old Claude-only cache during
+  migration. A link is replaced or refused, never followed, so nothing outside the cache can be
+  read, overwritten or have its permissions changed.
+
 ## 3.1.7
 
 - A sign-in that may be lost (`recover`, `writefail`) is shown at once on the bar, in the popup and
