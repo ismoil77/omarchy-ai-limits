@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.1.10
+
+- Qt 6.12 compatibility: the widget's palette colours are read as `Commons.Color.*` (with
+  `import qs.Commons as Commons`), so Qt's own `Color` type can no longer shadow them.
+
 ## 3.1.9
 
 - Permissions are changed only on the cache's own files: a regular file owned by the user with a

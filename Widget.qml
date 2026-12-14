@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 import "kit/I18n.js" as I18n
@@ -119,9 +120,9 @@ Panel {
 
   // The theme's colour for a level, for shapes (the bar has no known backdrop).
   function levelColor(level, base) {
-    return level === "red" ? themeColor("red", Color.urgent)
-      : level === "yellow" ? themeColor("yellow", Color.accent)
-      : level === "green" ? themeColor("green", Color.accent)
+    return level === "red" ? themeColor("red", Commons.Color.urgent)
+      : level === "yellow" ? themeColor("yellow", Commons.Color.accent)
+      : level === "green" ? themeColor("green", Commons.Color.accent)
       : Util.alpha(base !== undefined ? base : skin.ink, 0.45)
   }
 
@@ -463,7 +464,7 @@ Panel {
               name: root.info.name
               value: root.hasWindow ? Math.round(root.sessionPace.util) + "%" : "—"
               say: Model.headerText(root.info, root.loaded, root.stale, root.now, root.cfg)
-              sayColor: root.stale ? root.onPopup(root.themeColor("red", Color.urgent)) : skin.dim
+              sayColor: root.stale ? root.onPopup(root.themeColor("red", Commons.Color.urgent)) : skin.dim
               chip: root.hasWindow ? Model.statusText(root.sessionPace, root.cfg) : ""
               tone: root.levelFill(root.sessionPace.level)
               toneText: root.levelText(root.sessionPace.level)
