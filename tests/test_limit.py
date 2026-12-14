@@ -323,6 +323,24 @@ class Links(Sandbox):
     self.assertEqual(out["providers"][0]["error"], "cache")
     self.untouched(target, victim)
 
+  def test_a_hard_linked_cache_file_keeps_its_permissions(self):
+    target, victim = self.outside()
+    self.cache.mkdir()
+    os.link(victim, self.cache / "state-claude.json")
+    os.link(victim, self.cache / "selected")
+    self.assertEqual(limit.load_state("claude"), {})   # refused, not read or chmodded
+    self.assertEqual(limit.read_selected(), "")
+    limit.save_state("claude", {"plan": "Max"})        # replaces the name, not the file
+    self.assertEqual(os.stat(self.cache / "state-claude.json").st_nlink, 1)
+    self.assertEqual(limit.load_state("claude")["plan"], "Max")
+    self.untouched(target, victim)
+    legacy = self.cache.parent / "legacy-cache"
+    legacy.mkdir()
+    os.link(victim, legacy / "state.json")
+    os.link(victim, legacy / "other")
+    limit.migrate_legacy()
+    self.untouched(target, victim)
+
   def test_a_legacy_folder_or_file_that_is_a_link_is_left_alone(self):
     target, victim = self.outside()
     legacy = self.cache.parent / "legacy-cache"

@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.1.9
+
+- Permissions are changed only on the cache's own files: a regular file owned by the user with a
+  single hard link. A file that is hard-linked elsewhere (its mode is shared with that other name)
+  or belongs to someone else is refused, not read and not chmodded; saving replaces such a name
+  with a new private file. Migration of the old Claude-only cache touches only `state.json` and
+  `state.json.tmp`, nothing else in that folder.
+
 ## 3.1.8
 
 - The cache is link-safe. Its folder is opened itself (never through a link), must belong to the

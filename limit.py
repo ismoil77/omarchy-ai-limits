@@ -226,11 +226,16 @@ def private_dir(path, create=True):
 
 def open_in(folder, name, flags):
   """Open a regular file inside `folder` (a private_dir handle), owner-only.
-  A link, a pipe or a folder under that name is refused, not followed."""
+  A link, a pipe or a folder under that name is refused, not followed. So is
+  a file of someone else's or one with a second hard link: its permissions
+  are shared with a name outside the cache, so they are never changed."""
   fd = os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=folder)
   try:
-    if not stat.S_ISREG(os.fstat(fd).st_mode):
+    st = os.fstat(fd)
+    if not stat.S_ISREG(st.st_mode):
       raise OSError("%s is not a regular file" % name)
+    if st.st_uid != os.getuid() or st.st_nlink != 1:
+      raise OSError("%s is not a private file of this cache" % name)
     os.fchmod(fd, 0o600)
   except OSError:
     os.close(fd)
@@ -281,12 +286,14 @@ def migrate_legacy():
     with private_dir(LEGACY_CACHE_DIR, create=False) as folder:
       old = None
       for name in os.listdir(folder):
+        if name not in ("state.json", "state.json.tmp"):
+          continue  # only what older versions wrote there is touched
         try:
           with os.fdopen(open_in(folder, name, os.O_RDONLY)) as f:
             if name == "state.json":
               old = f.read(MAX_BODY)
         except OSError:
-          pass  # a link or a folder: left alone
+          pass  # a link, a hard-linked file or a folder: left alone
     if old is not None and not new.exists():
       write_private(new, old)
   except OSError:
