@@ -415,6 +415,20 @@ function mainWindow(info) {
 }
 
 // The bar's time-to-reset, or the window's length when it is not open.
+// Beside the header's figure: how long until the window starts over.
+function headerAside(p, w, cfg) {
+  cfg = cfgOf(cfg)
+  if (!p.open) return ""
+  return S.t(cfg.lang, "headerLeft", { left: duration(p.leftHours, cfg) })
+}
+
+// The widest time the bar can show, so its slot (and the popup under it) keeps its width.
+function barTimeSample(cfg) {
+  var a = duration(23 + 59 / 60, cfg, true)
+  var b = duration(6 * 24 + 23, cfg, true)
+  return a.length >= b.length ? a : b
+}
+
 function barTime(p, w, cfg) {
   cfg = cfgOf(cfg)
   if (p.open) return duration(p.leftHours, cfg, true)

@@ -6,6 +6,7 @@
 
 var en = {
   loading: "Loading…",
+  headerLeft: "resets in {left}",
   tipLoading: "AI limits · loading…",
   tipHint: "Click for details",
   tipLine: "{title}: {pct}% · {status}",
@@ -105,6 +106,7 @@ var en = {
 
 var ru = {
   loading: "Загрузка…",
+  headerLeft: "сброс через {left}",
   tipLoading: "Лимиты ИИ · загрузка…",
   tipHint: "Клик — подробности",
   tipLine: "{title}: {pct}% · {status}",

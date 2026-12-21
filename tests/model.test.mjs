@@ -502,3 +502,12 @@ test("a week on an even pace is not red or yellow (Ultra's main window)", () => 
   const ahead = M.pace({ ...week, util: 60 }, new Date(2026, 10, 10, 20, 0).getTime() / 1000, info, cfg)
   assert.equal(ahead.level, "red")
 })
+
+test("header aside: the countdown in words while open, nothing when closed; the bar's widest time", () => {
+  const s = session({ resetsAt: MON_NOON + 4.5 * 3600 })
+  assert.equal(M.headerAside(paceOf(s, info([s])), s, EN), "resets in 4 h 30 min")
+  assert.equal(M.headerAside(paceOf(s, info([s])), s, RU), "сброс через 4 ч 30 мин")
+  const closed = session({ resetsAt: null })
+  assert.equal(M.headerAside(paceOf(closed, info([closed])), closed, EN), "")
+  assert.equal(M.barTimeSample(EN), "23h59m")
+})

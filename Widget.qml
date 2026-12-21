@@ -330,6 +330,9 @@ Panel {
       else root.toggle()
     }
 
+    TextMetrics { id: pctSample; text: "100%"; font.family: root.fontFamily; font.pixelSize: root.fsBar; font.bold: true; font.features: { "tnum": 1 } }
+    TextMetrics { id: timeSample; text: Model.barTimeSample(root.cfg); font.family: root.fontFamily; font.pixelSize: root.fsBar; font.features: { "tnum": 1 } }
+
     Grid {
       id: content
       anchors.centerIn: parent
@@ -363,6 +366,9 @@ Panel {
       }
 
       Text {
+        // As wide as "100%": a figure gaining a digit must not move the popup anchored below.
+        width: Math.max(implicitWidth, pctSample.width)
+        horizontalAlignment: Text.AlignRight
         text: root.hasWindow ? Math.round(root.sessionPace.util) + "%" : "–"
         color: root.barForeground
         font.family: root.fontFamily
@@ -374,6 +380,7 @@ Panel {
 
       Text {
         visible: !root.vertical && root.hasWindow
+        width: Math.max(implicitWidth, timeSample.width)
         text: Model.barTime(root.sessionPace, root.session, root.cfg)
         color: Util.alpha(root.barForeground, 0.8)
         font.family: root.fontFamily
@@ -416,7 +423,7 @@ Panel {
     bar: root.bar
     open: root.opened
     focusTarget: panel.loadedContent
-    contentWidth: panel.fittedContentWidth(Math.round(Style.space(390) * skin.textScale))
+    contentWidth: panel.fittedContentWidth(skin.popupWidth)
     contentHeight: panel.fittedContentHeight(panel.loadedContentHeight + skin.bottomPad)
 
     // Built the first time the popup opens, not at shell start on every monitor.
@@ -437,6 +444,9 @@ Panel {
         }
 
         // Large text can outgrow the screen: the card scrolls instead of clipping.
+        // Soft edges instead of a hard cut while there is more to scroll.
+        Kit.ScrollFade { z: 1; anchors.fill: scroller; flick: scroller }
+
         Flickable {
           id: scroller
           anchors.fill: parent
@@ -463,6 +473,7 @@ Panel {
               glyph: root.marks
               name: root.info.name
               value: root.hasWindow ? Math.round(root.sessionPace.util) + "%" : "—"
+              aside: root.hasWindow ? Model.headerAside(root.sessionPace, root.session, root.cfg) : ""
               say: Model.headerText(root.info, root.loaded, root.stale, root.now, root.cfg)
               sayColor: root.stale ? root.onPopup(root.themeColor("red", Commons.Color.urgent)) : skin.dim
               chip: root.hasWindow ? Model.statusText(root.sessionPace, root.cfg) : ""
@@ -471,10 +482,10 @@ Panel {
             }
 
             // ---------- Which AI: a chip each, only when there is a choice ----------
-            Flow {
+            // One row of equal buttons: a percentage that ticks moves no neighbour.
+            Kit.ActionRow {
               visible: root.providers.length > 1
               width: parent.width
-              spacing: Style.space(8)
 
               Repeater {
                 model: root.providers
@@ -558,9 +569,13 @@ Panel {
                 }
 
                 // The verdict in one plain sentence (an idle window needs none: the pill says it).
+                Kit.Steady { id: summaryHeld; value: summaryText.implicitHeight }
+
                 Text {
+                  id: summaryText
                   visible: !card.p.open || card.p.level !== "idle"
                   width: parent.width
+                  height: summaryHeld.size
                   wrapMode: Text.WordWrap
                   text: Model.summary(card.modelData, card.p, root.now, root.cfg)
                   color: skin.ink
@@ -583,9 +598,15 @@ Panel {
                     readonly property real gap: Style.space(12)
                     // 10% slack: TextMetrics measures without tabular figures.
                     readonly property bool side: labelWidth.width + valueWidth.width * 1.1 + gap <= width
-                    implicitHeight: side
-                      ? Math.max(rowLabel.implicitHeight, rowValue.implicitHeight)
-                      : rowLabel.implicitHeight + Style.space(2) + rowValue.implicitHeight
+                    // Held while open: a value that ticks to a longer one does not shake the card.
+                    implicitHeight: rowHeld.size
+
+                    Kit.Steady {
+                      id: rowHeld
+                      value: row.side
+                        ? Math.max(rowLabel.implicitHeight, rowValue.implicitHeight)
+                        : rowLabel.implicitHeight + Style.space(2) + rowValue.implicitHeight
+                    }
 
                     TextMetrics {
                       id: labelWidth
@@ -734,6 +755,7 @@ Panel {
               Kit.ActionButton {
                 visible: root.info.windows.length > 0
                 look: skin
+                sizeSamples: [Strings.t(root.cfg.lang, "hideDetails"), Strings.t(root.cfg.lang, "showDetails")]
                 text: Strings.t(root.cfg.lang, root.details ? "hideDetails" : "showDetails")
                 onClicked: root.details = !root.details
               }

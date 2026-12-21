@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.2.0 — nothing jumps
+
+- The header shows how long until the window resets right beside the big percentage.
+- The AI picker is one row of equal buttons: a percentage that ticks moves no neighbour.
+- A card's sentence and rows keep their height while the popup is open, so a time that ticks
+  ("2 h 9 min" → "2 h 10 min") no longer adds and drops a line and shakes the cards below.
+- The bar keeps the width of "100%" and of its longest time, so the popup anchored under it
+  does not move when a figure gains a digit.
+- The popup is the family's width (420) and its scrolled edges fade softly; kit 2.3.0.
+
 ## 3.1.10
 
 - Qt 6.12 compatibility: the widget's palette colours are read as `Commons.Color.*` (with
