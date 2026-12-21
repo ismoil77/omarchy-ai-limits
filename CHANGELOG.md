@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.2.5
+
+- Kit 2.7.0: no third line in the header. "resets in" and the sentence both stand beside the big figure.
+
 ## 3.2.4
 
 - The open popup keeps its place when a label on the bar (this widget's or a neighbour's) changes
