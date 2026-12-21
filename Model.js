@@ -360,13 +360,23 @@ function noLimitsText(info, cfg) {
   return S.t(cfgOf(cfg).lang, "noLimits", { why: staleText(info, cfg) })
 }
 
+// The header says only what is wrong or not there yet; a healthy popup's header is
+// the figure and the reset alone. Plan and freshness go to the quiet line at the bottom.
 function headerText(info, loaded, stale, now, cfg) {
   cfg = cfgOf(cfg)
   if (!loaded) return S.t(cfg.lang, "loading")
+  if (stale) return staleText(info, cfg) || S.t(cfg.lang, "staleStopped")
+  if (!(info.fetchedAt > 0)) return S.t(cfg.lang, "noData")
+  return ""
+}
+
+// "Ultra · no 5-hour limit · updated 14:53": quiet, at the bottom, above the signature.
+function footerText(info, loaded, now, cfg) {
+  cfg = cfgOf(cfg)
+  if (!loaded) return ""
   var parts = []
   if (info.plan) parts.push(planText(info, cfg))
-  parts.push(info.fetchedAt > 0 ? S.t(cfg.lang, "updated", { time: when(info.fetchedAt, now, cfg) }) : S.t(cfg.lang, "noData"))
-  if (stale) parts.push(staleText(info, cfg) || S.t(cfg.lang, "staleStopped"))
+  if (info.fetchedAt > 0) parts.push(S.t(cfg.lang, "updated", { time: when(info.fetchedAt, now, cfg) }))
   return parts.join(" · ")
 }
 

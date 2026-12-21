@@ -359,10 +359,13 @@ test("stale and no-limits texts", () => {
 test("header: plan, update time, and the reason when stale", () => {
   const i = info([], { plan: "Max 5x", fetchedAt: at(26, 13, 54) })
   assert.equal(M.headerText(i, false, false, MON_NOON, EN), "Loading…")
-  assert.equal(M.headerText(i, true, false, MON_NOON, EN), "Max 5x · updated 13:54")
-  assert.equal(M.headerText(i, true, false, MON_NOON, RU), "Max 5x · обновлено 13:54")
+  // A healthy header has no sentence: plan and time are in the footer.
+  assert.equal(M.headerText(i, true, false, MON_NOON, EN), "")
+  assert.equal(M.footerText(i, true, MON_NOON, EN), "Max 5x · updated 13:54")
+  assert.equal(M.footerText(i, true, MON_NOON, RU), "Max 5x · обновлено 13:54")
+  assert.equal(M.footerText(i, false, MON_NOON, EN), "")
   assert.equal(M.headerText({ ...i, fetchedAt: 0, plan: "" }, true, false, MON_NOON, EN), "no data")
-  assert.equal(M.headerText({ ...i, error: "expired" }, true, true, MON_NOON, EN), "Max 5x · updated 13:54 · Claude Code sign-in expired — run claude")
+  assert.equal(M.headerText({ ...i, error: "expired" }, true, true, MON_NOON, EN), "Claude Code sign-in expired — run claude")
 })
 
 test("footnote states the active hours", () => {
