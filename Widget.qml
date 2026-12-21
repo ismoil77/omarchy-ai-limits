@@ -321,7 +321,7 @@ Panel {
     text: " "
     labelVisible: false
     active: root.opened
-    fixedWidth: root.vertical ? -1 : content.implicitWidth + Style.space(12)
+    fixedWidth: root.vertical ? -1 : content.implicitWidth + Style.space(7)
     fixedHeight: root.vertical ? content.implicitHeight + Style.space(12) : -1
     tooltipText: root.opened ? "" : root.tooltip
     onPressed: function(b) {
