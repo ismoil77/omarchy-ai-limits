@@ -467,7 +467,7 @@ Panel {
               width: parent.width
               look: skin
               glyph: root.marks
-              name: root.info.name
+              name: Model.headerName(root.info)
               value: root.hasWindow ? Math.round(root.sessionPace.util) + "%" : "—"
               aside: root.hasWindow ? Model.headerAside(root.sessionPace, root.session, root.cfg) : ""
               say: Model.headerText(root.info, root.loaded, root.stale, root.now, root.cfg)
@@ -757,7 +757,7 @@ Panel {
               }
             }
 
-            // Plan and freshness: quiet, at the bottom, out of the header.
+            // What the plan lacks and how fresh the data is: quiet, at the bottom.
             Text {
               visible: text !== ""
               width: parent.width

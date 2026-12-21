@@ -370,12 +370,18 @@ function headerText(info, loaded, stale, now, cfg) {
   return ""
 }
 
-// "Ultra · no 5-hour limit · updated 14:53": quiet, at the bottom, above the signature.
+// The header's caption: "Claude · Ultra", the plan right beside the AI's name.
+function headerName(info) {
+  return info.plan ? info.name + " · " + info.plan : info.name
+}
+
+// "no 5-hour limit · updated 14:53": quiet, at the bottom, above the signature.
 function footerText(info, loaded, now, cfg) {
   cfg = cfgOf(cfg)
   if (!loaded) return ""
   var parts = []
-  if (info.plan) parts.push(planText(info, cfg))
+  var plan = planText(info, cfg)
+  if (plan && plan !== info.plan) parts.push(plan.slice(info.plan.length + 3))
   if (info.fetchedAt > 0) parts.push(S.t(cfg.lang, "updated", { time: when(info.fetchedAt, now, cfg) }))
   return parts.join(" · ")
 }
