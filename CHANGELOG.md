@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.2.1
+
+- The bar button's side padding is the tighter one tuned on the laptop (7 instead of 12).
+
 ## 3.2.0 — nothing jumps
 
 - The header shows how long until the window resets right beside the big percentage.
