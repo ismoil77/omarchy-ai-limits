@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.2.8
+
+- The header is two lines: the figure and "resets in …". Plan, "no 5-hour limit" and "updated 14:53" moved to a quiet line at the bottom, above the signature. The header sentence is now only for errors and loading.
+
 ## 3.2.7
 
 - Kit 2.7.3: no binding loop in the header.

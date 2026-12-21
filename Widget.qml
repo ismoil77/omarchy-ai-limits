@@ -757,6 +757,19 @@ Panel {
               }
             }
 
+            // Plan and freshness: quiet, at the bottom, out of the header.
+            Text {
+              visible: text !== ""
+              width: parent.width
+              wrapMode: Text.WordWrap
+              textFormat: Text.PlainText
+              text: Model.footerText(root.info, root.loaded, root.now, root.cfg)
+              color: skin.dim
+              font.family: root.fontFamily
+              font.pixelSize: skin.small
+              font.features: { "tnum": 1 }
+            }
+
             Kit.Signature {
               width: parent.width
               look: skin
