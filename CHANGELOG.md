@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.2.3
+
+- The header icon is as tall as the name and the big figure together, one block with them; kit 2.4.0 (checked with check-style.sh).
+
 ## 3.2.2
 
 - The bar is as wide as its text again: the room kept for "100%" and the longest time left a gap.
