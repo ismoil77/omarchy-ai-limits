@@ -361,8 +361,13 @@ test("header: plan, update time, and the reason when stale", () => {
   assert.equal(M.headerText(i, false, false, MON_NOON, EN), "Loading…")
   // A healthy header has no sentence: plan and time are in the footer.
   assert.equal(M.headerText(i, true, false, MON_NOON, EN), "")
-  assert.equal(M.footerText(i, true, MON_NOON, EN), "Max 5x · updated 13:54")
-  assert.equal(M.footerText(i, true, MON_NOON, RU), "Max 5x · обновлено 13:54")
+  assert.equal(M.headerName(i), i.name + " · Max 5x")
+  assert.equal(M.headerName({ ...i, plan: "" }), i.name)
+  const weekly = { id: "claude", name: "Claude", plan: "Ultra", fetchedAt: i.fetchedAt, windows: [{ group: "weekly" }] }
+  assert.equal(M.headerName(weekly), "Claude · Ultra")
+  assert.equal(M.footerText(weekly, true, MON_NOON, RU), "без 5-часового лимита · обновлено 13:54")
+  assert.equal(M.footerText(i, true, MON_NOON, EN), "updated 13:54")
+  assert.equal(M.footerText(i, true, MON_NOON, RU), "обновлено 13:54")
   assert.equal(M.footerText(i, false, MON_NOON, EN), "")
   assert.equal(M.headerText({ ...i, fetchedAt: 0, plan: "" }, true, false, MON_NOON, EN), "no data")
   assert.equal(M.headerText({ ...i, error: "expired" }, true, true, MON_NOON, EN), "Claude Code sign-in expired — run claude")

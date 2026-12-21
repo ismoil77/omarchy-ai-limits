@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.2.9
+
+- The plan sits beside the AI's name in the header: "CLAUDE · ULTRA". The bottom line keeps "no 5-hour limit" and "updated 14:53".
+
 ## 3.2.8
 
 - The header is two lines: the figure and "resets in …". Plan, "no 5-hour limit" and "updated 14:53" moved to a quiet line at the bottom, above the signature. The header sentence is now only for errors and loading.
