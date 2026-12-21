@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.2.6
+
+- Kit 2.7.1: two lines beside the big figure no longer run under the chip.
+
 ## 3.2.5
 
 - Kit 2.7.0: no third line in the header. "resets in" and the sentence both stand beside the big figure.
