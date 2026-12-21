@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.2.10
+
+- Kit 2.8.0.
+
 ## 3.2.9
 
 - The plan sits beside the AI's name in the header: "CLAUDE · ULTRA". The bottom line keeps "no 5-hour limit" and "updated 14:53".
