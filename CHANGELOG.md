@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.2.2
+
+- The bar is as wide as its text again: the room kept for "100%" and the longest time left a gap.
+
 ## 3.2.1
 
 - The bar button's side padding is the tighter one tuned on the laptop (7 instead of 12).
