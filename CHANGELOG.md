@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.2.12
+
+- Kit 2.8.2: the big figure no longer touches the switch beside the name.
+
 ## 3.2.11
 
 - Kit 2.8.1: the switch beside the name keeps its top edge.
