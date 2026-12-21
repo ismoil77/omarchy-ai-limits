@@ -330,9 +330,6 @@ Panel {
       else root.toggle()
     }
 
-    TextMetrics { id: pctSample; text: "100%"; font.family: root.fontFamily; font.pixelSize: root.fsBar; font.bold: true; font.features: { "tnum": 1 } }
-    TextMetrics { id: timeSample; text: Model.barTimeSample(root.cfg); font.family: root.fontFamily; font.pixelSize: root.fsBar; font.features: { "tnum": 1 } }
-
     Grid {
       id: content
       anchors.centerIn: parent
@@ -366,9 +363,6 @@ Panel {
       }
 
       Text {
-        // As wide as "100%": a figure gaining a digit must not move the popup anchored below.
-        width: Math.max(implicitWidth, pctSample.width)
-        horizontalAlignment: Text.AlignRight
         text: root.hasWindow ? Math.round(root.sessionPace.util) + "%" : "–"
         color: root.barForeground
         font.family: root.fontFamily
@@ -380,7 +374,6 @@ Panel {
 
       Text {
         visible: !root.vertical && root.hasWindow
-        width: Math.max(implicitWidth, timeSample.width)
         text: Model.barTime(root.sessionPace, root.session, root.cfg)
         color: Util.alpha(root.barForeground, 0.8)
         font.family: root.fontFamily
