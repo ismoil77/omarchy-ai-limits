@@ -25,6 +25,8 @@ Only tools that are signed in on this machine appear.
 - **It protects the long window, not only the short one.** The 5-hour window gets a ceiling
   derived from what is left of the week, so burning every window to 100% doesn't leave you
   locked out on Thursday.
+- **It speaks up in time.** A desktop notice comes when a window is heading to run out before its
+  reset, when it is used up, and when you can go on. Each is said once.
 - **Real numbers from every device.** Each AI is asked on the provider's side, the same
   figures its own CLI shows, so work on other machines counts.
 - **Accessible.**
@@ -107,6 +109,7 @@ Set in the widget's entry in `~/.config/omarchy/shell.json`, or in the shell's b
 | `workFrom`, `workTo` | `8`, `23` | Hours of your local day you use AI. Windows of a day or more are paced over these hours only, so nights don't make you look slow. `workFrom` 0–23, `workTo` 1–24, and `workTo` must be later than `workFrom`; `0` and `24` is round the clock. Other values fall back to `8` and `23` |
 | `clock` | `24-hour` | or `12-hour` |
 | `animations` | `true` | `false` stops the meters from sliding |
+| `notify` | `true` | A desktop notice when a window will run out before its reset (from 70% used), when it is used up, and when it works again. Once per window and reset. `false` turns them off |
 | `renewLogin` | `false` | `true`: renew an expired **Claude** login by itself (see Privacy) |
 | `interval` | `90` | seconds between reads of the shared cache (at least 60). Claude is asked at most every 2 minutes, Codex and Gemini every 5; an AI that is not on the bar 5 times less often. A click (or `r`) asks all of them, at most every 10 seconds. |
 
