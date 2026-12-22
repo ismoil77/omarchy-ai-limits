@@ -319,7 +319,7 @@ Panel {
         radius: parent.radius
         color: meter.fill
         Behavior on width { NumberAnimation { duration: skin.fade; easing.type: Easing.OutCubic } }
-        Behavior on color { ColorAnimation { duration: skin.motion ? 300 : 0 } }
+        Behavior on color { ColorAnimation { duration: skin.fade } }
       }
     }
 
@@ -371,12 +371,13 @@ Panel {
       opacity: root.stale ? 0.55 : 1
 
       Text {
+        textFormat: Text.PlainText
         text: root.marks
         color: root.levelColor(root.sessionPace.level, root.barForeground)
         font.family: root.fontFamily
         font.pixelSize: Math.round(root.fsBar * 1.35)
         renderType: Text.NativeRendering
-        Behavior on color { ColorAnimation { duration: skin.motion ? 300 : 0 } }
+        Behavior on color { ColorAnimation { duration: skin.fade } }
       }
 
       Meter {
@@ -393,6 +394,7 @@ Panel {
       }
 
       Text {
+        textFormat: Text.PlainText
         text: root.hasWindow ? Math.round(root.sessionPace.util) + "%" : "–"
         color: root.barForeground
         font.family: root.fontFamily
@@ -403,6 +405,7 @@ Panel {
       }
 
       Text {
+        textFormat: Text.PlainText
         visible: !root.vertical && root.hasWindow
         text: Model.barTime(root.sessionPace, root.session, root.cfg)
         color: Util.alpha(root.barForeground, 0.8)
@@ -422,6 +425,7 @@ Panel {
         color: Util.alpha(tone, 0.22)
 
         Text {
+          textFormat: Text.PlainText
           id: chipText
           anchors.centerIn: parent
           text: root.alert
@@ -538,9 +542,6 @@ Panel {
                 id: card
                 look: skin
                 caption: Model.title(card.modelData, root.cfg)
-                hint: Math.round(card.p.util) + "%"
-                hintColor: card.tone
-                hintStrong: true
                 required property var modelData
                 required property int index
                 readonly property var p: Model.pace(modelData, root.now, root.info, root.cfg)
@@ -552,38 +553,57 @@ Panel {
                 width: column.width
                 spacing: Style.space(8)
 
-
                 // Status: a word and a shape as well as the colour.
-                Rectangle {
-                  width: pillRow.implicitWidth + Style.space(16)
-                  height: pillRow.implicitHeight + Style.space(6)
-                  radius: height / 2
-                  color: card.pillBg
-                  border.width: 1
-                  border.color: Util.alpha(card.pillText, 0.5)
+                trailing: [
+                  Rectangle {
+                    anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+                    width: pillRow.implicitWidth + Style.space(16)
+                    height: pillRow.implicitHeight + Style.space(6)
+                    radius: height / 2
+                    color: card.pillBg
+                    border.width: 1
+                    border.color: Util.alpha(card.pillText, 0.5)
 
-                  Row {
-                    id: pillRow
-                    anchors.centerIn: parent
-                    spacing: Style.space(6)
+                    Row {
+                      id: pillRow
+                      anchors.centerIn: parent
+                      spacing: Style.space(6)
 
-                    Text {
-                      text: card.p.status.glyph
-                      color: card.pillText
-                      font.family: root.fontFamily
-                      font.pixelSize: skin.small
-                      font.bold: true
+                      Text {
+                        textFormat: Text.PlainText
+                        text: card.p.status.glyph
+                        color: card.pillText
+                        font.family: root.fontFamily
+                        font.pixelSize: skin.small
+                        font.bold: true
+                      }
+
+                      Text {
+                        textFormat: Text.PlainText
+                        text: Model.statusText(card.p, root.cfg)
+                        color: card.pillText
+                        font.family: root.fontFamily
+                        font.pixelSize: skin.small
+                        font.bold: true
+                      }
                     }
+                  },
+                  // As wide as "100%", so the pill beside it stays put.
+                  Text {
+                    anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+                    width: Math.max(implicitWidth, fullWidth.width + Style.space(6))
+                    horizontalAlignment: Text.AlignRight
+                    textFormat: Text.PlainText
+                    text: Math.round(card.p.util) + "%"
+                    color: card.tone
+                    font.family: root.fontFamily
+                    font.pixelSize: skin.body
+                    font.bold: true
+                    font.features: { "tnum": 1 }
 
-                    Text {
-                      text: Model.statusText(card.p, root.cfg)
-                      color: card.pillText
-                      font.family: root.fontFamily
-                      font.pixelSize: skin.small
-                      font.bold: true
-                    }
+                    TextMetrics { id: fullWidth; text: "100%"; font.family: root.fontFamily; font.pixelSize: skin.body; font.bold: true }
                   }
-                }
+                ]
 
                 Meter {
                   width: parent.width
@@ -598,6 +618,7 @@ Panel {
                 Kit.Steady { id: summaryHeld; value: summaryText.implicitHeight }
 
                 Text {
+                  textFormat: Text.PlainText
                   id: summaryText
                   visible: !card.p.open || card.p.level !== "idle"
                   width: parent.width
@@ -624,6 +645,10 @@ Panel {
                     readonly property real gap: Style.space(12)
                     // 10% slack: TextMetrics measures without tabular figures.
                     readonly property bool side: labelWidth.width + valueWidth.width * 1.1 + gap <= width
+                    // While the row is being laid out it looks stacked for a moment: not a height to hold.
+                    property bool settled: false
+                    onSideChanged: if (!settled) Qt.callLater(function() { rowHeld.size = rowHeld.value })
+                    Timer { interval: 200; running: true; onTriggered: row.settled = true }
                     // Held while open: a value that ticks to a longer one does not shake the card.
                     implicitHeight: rowHeld.size
 
@@ -650,6 +675,7 @@ Panel {
                     }
 
                     Text {
+                      textFormat: Text.PlainText
                       id: rowLabel
                       x: 0
                       y: 0
@@ -660,6 +686,7 @@ Panel {
                     }
 
                     Text {
+                      textFormat: Text.PlainText
                       id: rowValue
                       width: row.side ? row.width - labelWidth.width - row.gap : row.width
                       x: row.side ? row.width - width : 0
@@ -692,9 +719,9 @@ Panel {
               detail: line ? line.note : ""
             }
 
-            // ---------- Legend: how to read the meter ----------
+            // ---------- Legend: how to read the meter, with the details ----------
             Column {
-              visible: root.info.windows.length > 0
+              visible: root.details && root.info.windows.length > 0
               width: parent.width
               spacing: Style.space(8)
 
@@ -712,6 +739,7 @@ Panel {
                     color: skin.ink
                   }
                   Text {
+                    textFormat: Text.PlainText
                     text: Strings.t(root.cfg.lang, "legendEven")
                     color: skin.dim
                     font.family: root.fontFamily
@@ -729,6 +757,7 @@ Panel {
                     border.color: root.popupLine
                   }
                   Text {
+                    textFormat: Text.PlainText
                     text: Strings.t(root.cfg.lang, "legendForecast")
                     color: skin.dim
                     font.family: root.fontFamily
@@ -748,6 +777,7 @@ Panel {
                     border.color: root.popupLine
                   }
                   Text {
+                    textFormat: Text.PlainText
                     text: Strings.t(root.cfg.lang, "legendShare")
                     color: skin.dim
                     font.family: root.fontFamily
@@ -757,6 +787,7 @@ Panel {
               }
 
               Text {
+                textFormat: Text.PlainText
                 visible: root.details
                 width: parent.width
                 wrapMode: Text.WordWrap
@@ -808,6 +839,7 @@ Panel {
             }
 
             Text {
+              textFormat: Text.PlainText
               visible: root.loaded && root.info.windows.length === 0
               width: parent.width
               wrapMode: Text.WordWrap

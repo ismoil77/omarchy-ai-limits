@@ -3,6 +3,8 @@
 ## 3.3.0
 
 - Desktop notices, once per window and reset: the limit will run out before the reset (from 70% used), the limit is used up, the limit works again. Turn them off with `notify: false`.
+- A shorter popup: the state stands on the caption's line, the legend opens with the details, no empty line under the reset time.
+- Every text is drawn as plain text, whatever a server answers.
 
 ## 3.2.12
 
