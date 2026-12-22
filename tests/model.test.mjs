@@ -519,3 +519,39 @@ test("header aside: the countdown in words while open, nothing when closed; the 
   assert.equal(M.headerAside(paceOf(closed, info([closed])), closed, EN), "")
   assert.equal(M.barTimeSample(EN), "23h59m")
 })
+
+test("notices: before it runs out, when used up, when it works again; quiet otherwise", () => {
+  const claude = (ws, extra = {}) => ({ ...info(ws, extra), id: "claude", name: "Claude" })
+  const s = (o) => session({ key: "five_hour", ...o })
+  const w = (o) => week({ key: "seven_day", ...o })
+  const say = (ws, spent, now = MON_NOON, extra) => plain(M.notices([claude(ws, extra)], spent, now, EN))
+
+  assert.deepEqual(say([s({ util: 20, rate: 1 }), w()]), { say: [], spent: {} })
+  assert.deepEqual(say([s({ util: 50, rate: 40 }), w()]).say, [], "half full is early, however fast")
+  const soon = say([s({ util: 80, rate: 20 }), w()]).say
+  assert.equal(soon.length, 1)
+  assert.equal(soon[0].kind, "soon")
+  assert.equal(soon[0].title, "Claude · 5-hour window")
+  assert.equal(soon[0].body, "80% used. At this speed the limit runs out at 13:00, in 1 h — before the reset.")
+  assert.match(soon[0].key, /^[A-Za-z0-9_-]+$/)
+  // The server moves the reset by a second: still the same event.
+  assert.equal(say([s({ util: 85, rate: 20, resetsAt: MON_NOON + 3 * 3600 + 1 }), w()]).say[0].key, soon[0].key)
+
+  const gone = say([s({ util: 100 }), w()])
+  assert.equal(gone.say[0].kind, "spent")
+  assert.equal(gone.say[0].body, "The limit is used up. It resets at 15:00, in 3 h.")
+  // A failed fetch does not forget it, the fresh numbers after the reset say it once.
+  const kept = say([], gone.spent, MON_NOON + 3600, { ok: false })
+  assert.deepEqual(kept, { say: [], spent: gone.spent })
+  const again = say([s({ util: 0, resetsAt: null }), w()], kept.spent, MON_NOON + 3 * 3600 + 60)
+  assert.deepEqual(again.say.map(n => [n.kind, n.body]), [["again", "The limit has reset. You can go on."]])
+  assert.deepEqual(say([s({ util: 0, resetsAt: null }), w()], again.spent, MON_NOON + 3 * 3600 + 120).say, [])
+
+  // The week is used up: "you can go on" would be a lie, and so would "soon".
+  const shut = say([s({ util: 0, resetsAt: null }), w({ util: 100 })], gone.spent, MON_NOON + 3 * 3600 + 60)
+  assert.deepEqual(shut.say.map(n => n.kind + n.title), ["spentClaude · Week"])
+  assert.equal(say([s({ util: 80, rate: 20 }), w({ util: 100 })]).say.length, 1)
+  // One model's window does not shut the others.
+  assert.deepEqual(say([s({ util: 0, resetsAt: null }), w({ key: "m", model: "Fable", util: 100 })], gone.spent).say.map(n => n.kind), ["again", "spent"])
+  assert.deepEqual(plain(M.notices(undefined, undefined, MON_NOON, RU)), { say: [], spent: {} })
+})

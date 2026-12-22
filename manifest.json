@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "ismoil.ai-limits",
   "name": "AI limits",
-  "version": "3.2.12",
+  "version": "3.3.0",
   "author": "ismoil",
   "license": "MIT",
   "description": "Claude, Codex and Gemini limits in the bar, with a plain verdict, pace and forecast for every limit window. Knows Ultra, Max and Pro, counts usage from all your devices, and warns before a window runs out. English and Russian, readable for low vision.",
@@ -27,6 +27,7 @@
       "workTo": 23,
       "animations": true,
       "renewLogin": false,
+      "notify": true,
       "providers": "all"
     },
     "schema": [
@@ -90,6 +91,13 @@
         "type": "boolean",
         "label": "Animations",
         "description": "Turn off to stop the meters from sliding.",
+        "defaultValue": true
+      },
+      {
+        "key": "notify",
+        "type": "boolean",
+        "label": "Notify about the limits",
+        "description": "A desktop notice when a window will run out before its reset, when it is used up, and when it works again. Once per window and reset.",
         "defaultValue": true
       },
       {

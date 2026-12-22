@@ -96,6 +96,10 @@ var en = {
   staleInternal: "the limits reader failed",
   staleStopped: "the limits reader stopped answering",
   noLimits: "No limit data: {why}",
+  noticeTitle: "{name} · {window}",
+  noticeSoon: "{pct}% used.",
+  noticeAgain: "The limit has reset. You can go on.",
+
   noProviders: "No supported AI tool found. Sign in to Claude Code, Codex or Gemini CLI.",
 
   unitD: "d", unitH: "h", unitM: "m", unitMin: "min",
@@ -196,6 +200,10 @@ var ru = {
   staleInternal: "сбой чтения лимитов",
   staleStopped: "чтение лимитов не отвечает",
   noLimits: "Нет данных о лимитах: {why}",
+  noticeTitle: "{name} · {window}",
+  noticeSoon: "Потрачено {pct}%.",
+  noticeAgain: "Лимит обновился. Можно продолжать.",
+
   noProviders: "Не найдено ни одного ИИ-инструмента. Войдите в Claude Code, Codex или Gemini CLI.",
 
   unitD: "д", unitH: "ч", unitM: "м", unitMin: "мин",

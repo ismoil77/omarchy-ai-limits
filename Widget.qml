@@ -163,6 +163,7 @@ Panel {
         payload = next
         loaded = true
         fetchFailed = false
+        notice()
         if (choice !== "" && next.selected === choice) choice = ""
       } else {
         fetchFailed = true
@@ -172,6 +173,35 @@ Panel {
       console.warn("ismoil.ai-limits", "bad output", e)
     }
     now = Date.now() / 1000
+  }
+
+  // Desktop notices: a window about to run out, used up, or open again. The
+  // windows used up are remembered even with notices off, so turning them on
+  // starts from what is true now.
+  property var spentWindows: ({})
+  property var noticeQueue: []
+  function notice() {
+    var r = Model.notices(providers, spentWindows, Date.now() / 1000, cfg)
+    spentWindows = r.spent
+    if (setting("notify", true) === false || r.say.length === 0) return
+    noticeQueue = noticeQueue.concat(r.say)
+    say()
+  }
+  // Every bar runs its own copy of the widget and a shell restart starts them
+  // afresh: a folder named after the event lets only the first one speak.
+  function say() {
+    if (noticeProc.running || noticeQueue.length === 0) return
+    var n = noticeQueue[0]
+    noticeQueue = noticeQueue.slice(1)
+    noticeProc.command = ["sh", "-c",
+      'r="${XDG_RUNTIME_DIR:-/tmp}"; find "$r" -maxdepth 1 -type d -name "ismoil-ai-limits-said-*" -mtime +31 -exec rmdir {} \\; 2>/dev/null; ' +
+      'mkdir "$r/ismoil-ai-limits-said-$1" 2>/dev/null || exit 0; exec notify-send -a "$2" -- "$3" "$4"',
+      "sh", n.key, "AI limits", n.title, n.body.replace(/&/g, "&amp;").replace(/</g, "&lt;")]
+    noticeProc.running = true
+  }
+  Process {
+    id: noticeProc
+    onRunningChanged: if (!running) root.say()
   }
 
   // Pick an AI by id, or step through them (direction ±1). limit.py remembers it.

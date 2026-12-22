@@ -485,3 +485,54 @@ function planText(info, cfg) {
   return info.id === "claude" && !hasSession && ws.length > 0
     ? info.plan + " · " + S.t(cfgOf(cfg).lang, "planNoSession") : info.plan
 }
+
+// ---------------------------------------------------------------- notices
+// What is worth a desktop notice in the numbers that just arrived. `spent` is
+// what the previous call returned as `spent`: the windows that were used up.
+//   soon   the window runs out before its reset, and most of it is gone
+//   spent  the limit is used up
+//   again  a used-up window works again
+// The `key` names the event once per window and reset, so it is said once
+// whatever the number of bars (Widget.qml, say()).
+var SOON_FROM = 70
+
+function notices(providers, spent, now, cfg) {
+  cfg = cfgOf(cfg)
+  spent = spent || {}
+  var say = [], next = {}
+  for (var i = 0; i < (providers || []).length; i++) {
+    var info = providers[i]
+    var windows = info.windows || []
+    var id = "" + info.id
+    // Old numbers say nothing new, but what was used up is not forgotten.
+    if (!info.ok) {
+      for (var k in spent) if (spent[k].id === id) next[k] = spent[k]
+      continue
+    }
+    var isSpent = function(w) { return pace(w, now, info, cfg).status.id === "statusSpent" }
+    // Without the whole account's window nothing works, whatever the others say.
+    var shut = windows.some(function(w) { return !w.model && isSpent(w) })
+    windows.forEach(function(w) {
+      var p = pace(w, now, info, cfg)
+      var name = id + "/" + w.key
+      var gone = p.status.id === "statusSpent"
+      var kind = ""
+      if (gone) kind = "spent"
+      else if (spent[name] && !shut) kind = "again"
+      else if (p.runsOut && p.util >= SOON_FROM && !shut) kind = "soon"
+      if (gone) next[name] = { id: id, resetsAt: w.resetsAt }
+      else if (spent[name] && shut) next[name] = spent[name]
+      if (kind === "") return
+      // The reset to the nearest 10 minutes: servers move it by a second or so.
+      var reset = Math.round((kind === "again" ? spent[name].resetsAt : w.resetsAt) / 600)
+      say.push({
+        kind: kind,
+        key: (name + "-" + kind + "-" + reset).replace(/[^A-Za-z0-9_-]+/g, "_"),
+        title: S.t(cfg.lang, "noticeTitle", { name: info.name, window: title(w, cfg) }),
+        body: kind === "again" ? S.t(cfg.lang, "noticeAgain")
+          : (kind === "soon" ? S.t(cfg.lang, "noticeSoon", { pct: Math.round(p.util) }) + " " : "") + summary(w, p, now, cfg)
+      })
+    })
+  }
+  return { say: say, spent: next }
+}

@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.3.0
+
+- Desktop notices, once per window and reset: the limit will run out before the reset (from 70% used), the limit is used up, the limit works again. Turn them off with `notify: false`.
+
 ## 3.2.12
 
 - Kit 2.8.2: the big figure no longer touches the switch beside the name.
