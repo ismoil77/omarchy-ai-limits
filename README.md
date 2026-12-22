@@ -26,7 +26,7 @@ Only tools that are signed in on this machine appear.
   derived from what is left of the week, so burning every window to 100% doesn't leave you
   locked out on Thursday.
 - **It speaks up in time.** A desktop notice comes when a window is heading to run out before its
-  reset, when it is used up, and when you can go on — once each, not at every percent.
+  reset, when it is used up, and when you can go on. Each is said once.
 - **Real numbers from every device.** Each AI is asked on the provider's side, the same
   figures its own CLI shows, so work on other machines counts.
 - **Accessible.**

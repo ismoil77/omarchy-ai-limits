@@ -418,7 +418,7 @@ test("short tags for the bar chip", () => {
 test("stale texts name the AI that failed", () => {
   const g = { error: "expired", tool: "Gemini CLI", cmd: "gemini" }
   assert.equal(M.staleText(g, EN), "Gemini CLI sign-in expired — run gemini")
-  assert.equal(M.staleText(g, RU), "вход в Gemini CLI истёк — запустите gemini")
+  assert.equal(M.staleText(g, RU), "вход в Gemini CLI истёк: запустите gemini")
   assert.equal(M.staleText({ error: "auth", tool: "Codex", cmd: "codex" }, EN), "not signed in to Codex")
   assert.equal(M.staleText({ error: "unavailable", tool: "Codex", cmd: "codex" }, EN), "Codex limits are unavailable right now")
   assert.equal(M.staleText({ error: "unavailable", tool: "Codex", cmd: "codex" }, RU), "лимиты Codex сейчас недоступны")
