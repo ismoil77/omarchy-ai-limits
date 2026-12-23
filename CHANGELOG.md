@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.3.1
+
+- Kit 2.9.0: the square and the icon in the header are the same size in all my widgets, and the name stands level with the status.
+
 ## 3.3.0
 
 - Desktop notices, once per window and reset: the limit will run out before the reset (from 70% used), the limit is used up, the limit works again. Turn them off with `notify: false`.
